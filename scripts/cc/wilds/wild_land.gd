@@ -11,7 +11,7 @@ extends Node3D
 ##   - near: CHUNK m squares at NEAR_STEP m, NEAR_RING each way, each with its own height-map collision (1 m);
 ##   - mid: MID_CHUNK m squares at MID_STEP m, MID_RING each way (out to ~1.3 km), cut out under the near ones;
 ##   - far: one light sheet of the whole land at FAR_STEP m, cut out under the mid ones.
-## Sea and lakes: water wherever the ground is under SEA (the sea level), in MID_CHUNK squares that have any.
+## Sea and lakes: water wherever the ground is under SEA (the sea level), in 2 km pieces that have any.
 ## Villages: one in each land tile (Port Meridian, the capital, bigger), the ground levelled, dirt squares, short
 ## grass, and dirt roads between them (painted from a road map made at load).
 
@@ -731,7 +731,8 @@ func make_material() -> ShaderMaterial:
 # ---------------------------------------------------------------- the lakes
 
 const WATER_SHADER := """shader_type spatial;
-render_mode blend_mix, cull_disabled, specular_schlick_ggx;
+render_mode blend_mix, cull_disabled, unshaded;   // (unlit: lit see-through water took a pass per campfire light in the
+                                                 // phone browser and nothing else drew; its shine is made here)
 uniform vec3 deep_col : source_color = vec3(0.04, 0.27, 0.36);
 uniform vec3 shallow_col : source_color = vec3(0.28, 0.78, 0.72);
 uniform vec3 sky_col : source_color = vec3(0.7, 0.8, 0.9);
@@ -761,12 +762,13 @@ void fragment() {
 	float fres = pow(1.0 - clamp(dot(NORMAL, normalize(-VERTEX)), 0.0, 1.0), 4.0);
 	col = mix(col, sky_col, fres * 0.7);
 	float fb = 1.0 - smoothstep(0.0, 0.6, depth + sin(t * 1.3 + p.x * 0.05 + p.y * 0.04) * 0.2);
-	ALBEDO = mix(col, vec3(0.95, 0.97, 1.0), fb * 0.8);
-	ROUGHNESS = 0.08;
+	vec3 sun_v = normalize((VIEW_MATRIX * vec4(0.45, 0.64, 0.62, 0.0)).xyz);
+	float glint = pow(clamp(dot(reflect(normalize(VERTEX), NORMAL), sun_v), 0.0, 1.0), 60.0);
+	ALBEDO = mix(col, vec3(0.95, 0.97, 1.0), fb * 0.8) * 0.85 + vec3(1.0, 0.95, 0.85) * glint * 0.8;
 	ALPHA = clamp(mix(0.7, 0.95, clamp(depth / 5.0, 0.0, 1.0)) + fb * 0.2, 0.0, 1.0);
 }
 """
-## The sea and the lakes: water at SEA in MID_CHUNK squares wherever any ground is under it (its depth in the mesh
+## The sea and the lakes: water at SEA in 2 km pieces wherever any ground is under it (its depth in the mesh
 ## colour); also the swim / dive volume for Lance (group cc_water: contains(), surface_y()).
 func _build_water() -> void:
 	water = Node3D.new()
@@ -778,14 +780,15 @@ func _build_water() -> void:
 	sh.code = WATER_SHADER
 	var m := ShaderMaterial.new()
 	m.shader = sh
-	var cn := int(SIZE / MID_CHUNK) + 1
-	var step := 16.0
-	var n := int(MID_CHUNK / step)
+	var WC := 2048.0   # (few big pieces: hundreds of small ones with the villages left the phone browser drawing nothing)
+	var cn := int(ceil(SIZE / WC))
+	var step := 32.0
+	var n := int(WC / step)
 	var w := n + 1
 	for cj in cn:
 		for ci in cn:
-			var x0 := -SIZE * 0.5 + ci * MID_CHUNK
-			var z0 := -SIZE * 0.5 + cj * MID_CHUNK
+			var x0 := -SIZE * 0.5 + ci * WC
+			var z0 := -SIZE * 0.5 + cj * WC
 			if x0 >= SIZE * 0.5 or z0 >= SIZE * 0.5: continue
 			var wet := false
 			var verts := PackedVector3Array()

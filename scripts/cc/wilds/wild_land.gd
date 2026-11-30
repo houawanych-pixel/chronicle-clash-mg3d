@@ -78,6 +78,44 @@ func green(x: float, z: float) -> float:
 	if h < SEA + 0.6: return 0.0
 	return (1.0 - smoothstep(0.55, 1.0, slope(x, z))) * (1.0 - smoothstep(SNOW_LINE - 30.0, SNOW_LINE, h))
 
+## The valley as a picture for the radar and the map: n x n pixels over the whole valley (row 0 = north, -z),
+## painted like the ground (meadow, forest floor, rock, snow, lakes by depth) with soft hill shading from the sun.
+var _map_tex: ImageTexture
+func map_texture(n := 256) -> ImageTexture:
+	if _map_tex != null: return _map_tex
+	var im := Image.create(n, n, false, Image.FORMAT_RGB8)
+	var step := SIZE / n
+	var h0 := -SIZE * 0.5
+	var hs := PackedFloat32Array()
+	hs.resize(n * n)
+	for j in n:
+		for i in n:
+			hs[j * n + i] = height(h0 + (i + 0.5) * step, h0 + (j + 0.5) * step)
+	var light := Vector3(-0.6, 1.0, -0.5).normalized()
+	for j in n:
+		for i in n:
+			var h := hs[j * n + i]
+			var hx := hs[j * n + mini(i + 1, n - 1)] - hs[j * n + maxi(i - 1, 0)]
+			var hz := hs[mini(j + 1, n - 1) * n + i] - hs[maxi(j - 1, 0) * n + i]
+			var nrm := Vector3(-hx, 4.0 * step, -hz).normalized()
+			var sl := (1.0 - nrm.y) * 2.2
+			var c: Color
+			if h < SEA:
+				c = Color(0.28, 0.66, 0.72).lerp(Color(0.06, 0.28, 0.42), clampf((SEA - h) / 6.0, 0.0, 1.0))
+			else:
+				var x := h0 + (i + 0.5) * step
+				var z := h0 + (j + 0.5) * step
+				var pa := sin(x * 0.004 + sin(z * 0.003) * 2.0) * 0.5 + 0.5
+				c = Color(0.36, 0.55, 0.24).lerp(Color(0.52, 0.62, 0.3), pa * 0.7)
+				c = c.lerp(Color(0.55, 0.52, 0.46), smoothstep(0.55, 0.95, sl))
+				c = c.lerp(Color(0.93, 0.95, 0.98), smoothstep(SNOW_LINE - 12.0, SNOW_LINE + 8.0, h) * (1.0 - smoothstep(0.8, 0.98, sl)))
+				c = c.lerp(Color(0.78, 0.72, 0.55), 1.0 - smoothstep(0.2, 1.6, h))
+				var sh := clampf(nrm.dot(light), 0.0, 1.0)
+				c = c * (0.62 + 0.5 * sh)
+			im.set_pixel(i, j, c)
+	_map_tex = ImageTexture.create_from_image(im)
+	return _map_tex
+
 func set_focus(n: Node3D) -> void:
 	focus = n
 

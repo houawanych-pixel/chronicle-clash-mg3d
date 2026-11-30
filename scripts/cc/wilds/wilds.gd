@@ -7,6 +7,7 @@ extends "res://scripts/cc/world/world_slice.gd"
 const Land = preload("res://scripts/cc/wilds/wild_land.gd")
 const Grass = preload("res://scripts/cc/wilds/wild_grass.gd")
 const Flora = preload("res://scripts/cc/wilds/wild_flora.gd")
+const WildsHud = preload("res://scripts/cc/wilds/wilds_hud.gd")
 
 const HAZE := Color(0.70, 0.80, 0.90)
 const START := Vector3(0, 0, 6)
@@ -24,6 +25,21 @@ func _ready() -> void:
 		var t: Node = load("res://scripts/cc/wilds/wilds_test.gd").new()
 		t.set("world", self)
 		add_child(t)
+
+func make_hud() -> Control:
+	return WildsHud.new()
+
+## The places on the radar and the map: {kind: town / dungeon / camp, name, pos}.
+func sites() -> Array:
+	var out: Array = []
+	for f in flora.campfires:
+		if is_instance_valid(f): out.append({"kind": "camp", "name": "Camp", "pos": (f as Node3D).global_position})
+	return out
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e.is_pressed() and not e.is_echo() and (e as InputEventKey).physical_keycode == KEY_M:
+		if hud.map_open: hud.map_open = false
+		else: hud.open_map()
 
 func build_env() -> void:
 	env_node = WorldEnvironment.new()

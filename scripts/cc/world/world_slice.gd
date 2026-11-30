@@ -57,7 +57,7 @@ func _ready() -> void:
 	add_child(camera)
 	var layer: CanvasLayer = CanvasLayer.new()
 	add_child(layer)
-	hud = HudScript.new()
+	hud = make_hud()
 	hud.arena = self
 	layer.add_child(hud)
 	ChemistryService.lightning_warn.connect(func(_at: Vector3, t: Node3D) -> void:
@@ -74,6 +74,10 @@ func _ready() -> void:
 		var t: Node = load("res://scripts/cc/world/tests/world_tests.gd").new()
 		t.set("world", self)
 		add_child(t)
+
+## The HUD (a zone can bring its own).
+func make_hud() -> Control:
+	return HudScript.new()
 
 func setup_input() -> void:
 	var keys: Dictionary = {"cca_left": [KEY_A, KEY_LEFT], "cca_right": [KEY_D, KEY_RIGHT], "cca_up": [KEY_W, KEY_UP], "cca_down": [KEY_S, KEY_DOWN],

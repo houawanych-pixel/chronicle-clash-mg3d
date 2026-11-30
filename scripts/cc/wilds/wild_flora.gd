@@ -619,6 +619,21 @@ func _campfires() -> void:
 
 # ---------------------------------------------------------------- wind-blown leaves and pollen
 
+## A soft white dot made by hand (the GradientTexture2D came out black in the compatibility renderer: the smoke
+## turned into a black ball).
+static var _dot: ImageTexture
+static func _soft_dot_img() -> ImageTexture:
+	if _dot != null: return _dot
+	var n := FLAME_TEX_SIZE
+	var im := Image.create(n, n, true, Image.FORMAT_RGBA8)
+	for y in n:
+		for x in n:
+			var d := Vector2(x + 0.5 - n * 0.5, y + 0.5 - n * 0.5).length() / (n * 0.5)
+			im.set_pixel(x, y, Color(1, 1, 1, clampf(1.0 - d, 0.0, 1.0) ** 1.6))
+	im.generate_mipmaps()
+	_dot = ImageTexture.create_from_image(im)
+	return _dot
+
 static func _soft_dot() -> GradientTexture2D:
 	var g := Gradient.new()
 	g.set_color(0, Color(1, 1, 1, 1))
@@ -645,7 +660,9 @@ static func _puffs(n: int, life: float, add: bool, size: float, ramp: Gradient, 
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD if add else BaseMaterial3D.BLEND_MODE_MIX
 	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	m.vertex_color_use_as_albedo = true
-	m.albedo_texture = _soft_dot()
+	m.albedo_texture = _soft_dot_img()
+	m.disable_receive_shadows = true
+	m.disable_fog = add
 	m.no_depth_test = false
 	q.material = m
 	p.mesh = q
@@ -711,10 +728,10 @@ static func campfire() -> Node3D:
 	sparks.spread = 30.0
 	f.add_child(sparks)
 	var sm := Gradient.new()
-	sm.set_color(0, Color(0.35, 0.33, 0.32, 0.0))
-	sm.add_point(0.2, Color(0.45, 0.43, 0.42, 0.35))
-	sm.set_color(sm.get_point_count() - 1, Color(0.7, 0.7, 0.72, 0.0))
-	var smoke := _puffs(24, 5.0, false, 1.6, sm, 1.2, 0.3)
+	sm.set_color(0, Color(0.5, 0.5, 0.5, 0.0))   # (added, not mixed: mixed smoke drew as a black ball in the compatibility renderer)
+	sm.add_point(0.2, Color(0.55, 0.55, 0.56, 0.22))
+	sm.set_color(sm.get_point_count() - 1, Color(0.6, 0.6, 0.62, 0.0))
+	var smoke := _puffs(24, 5.0, true, 1.6, sm, 1.2, 0.3)
 	smoke.name = "Smoke"
 	smoke.position.y = 1.6
 	f.add_child(smoke)

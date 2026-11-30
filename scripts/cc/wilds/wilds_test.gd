@@ -49,6 +49,8 @@ func _run() -> void:
 	check(lake != Vector3.INF and land.water.contains(lake), "a lake to swim in at %s" % str(lake))
 	check(land.height(500, 0) > 80.0 and land.height(0, -500) > 80.0, "mountains round the rim (%.0f m, %.0f m)" % [land.height(500, 0), land.height(0, -500)])
 	world.camera.cam_yaw = 0.0
+	if OS.get_environment("CC_HIDE") != "":
+		for f in world.flora.campfires: f.get_node(OS.get_environment("CC_HIDE")).visible = false
 	await wait(0.5)
 	await shot("wilds_start")
 	if OS.get_environment("CC_QUICK") != "":
@@ -62,6 +64,12 @@ func _run() -> void:
 		await shot("wilds_top")
 		get_tree().quit()
 		return
+	world.hud.open_map()
+	await wait(0.4)
+	check(world.hud.map_open, "the map opens (tap the radar)")
+	await shot("wilds_map")
+	world.hud.map_down(0, world.hud.close_rect().get_center())
+	check(not world.hud.map_open, "CLOSE shuts the map")
 	world.camera.cam_yaw = PI
 	await wait(1.0)
 	await shot("wilds_back")

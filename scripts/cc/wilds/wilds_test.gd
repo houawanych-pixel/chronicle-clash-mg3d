@@ -91,6 +91,18 @@ func _run() -> void:
 	gp = p.global_position
 	check(absf(gp.y - land.height(gp.x, gp.z)) < 0.8, "walking into %s (y %.2f, ground %.2f)" % [tw.name, gp.y, land.height(gp.x, gp.z)])
 	await shot("wilds_town")
+	# the dungeon gate: walk onto it, the prompt shows, USE would take you in
+	check(land.gates.size() >= 1, "dungeon gates: %s" % str(land.gates.map(func(g): return "%s by %s" % [g.name, g.town])))
+	if land.gates.size() >= 1:
+		var gt: Dictionary = land.gates[0]
+		var ap: Vector3 = gt.pos + Vector3(0, 0, 14)
+		p.global_position = Vector3(ap.x, land.height(ap.x, ap.z) + 0.5, ap.z)
+		world.camera.cam_yaw = 0.0
+		await wait(3.0)
+		await shot("wilds_gate")
+		p.global_position = gt.pos + Vector3(0.5, 1.0, 0.5)
+		await wait(1.0)
+		check(not world.towns.gate_at(p.global_position).is_empty() and world.hud.msg.begins_with("USE: ENTER"), "standing on the gate: '%s'" % world.hud.msg)
 	# high view: on a hill top looking over the valley
 	var best := Vector3.ZERO
 	var bh := -INF

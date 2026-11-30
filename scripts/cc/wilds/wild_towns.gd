@@ -23,6 +23,8 @@ func build(l: Node3D) -> void:
 	inst.free()
 	for t: Dictionary in land.towns:
 		_town(t)
+	for g: Dictionary in land.gates:
+		_gate(g)
 
 func _town(t: Dictionary) -> void:
 	var root := Node3D.new()
@@ -78,3 +80,82 @@ func _house(root: Node3D, nm: String, at: Vector3, rot: float) -> void:
 	body.global_position = at + Vector3(cen.x, size.y * 0.5 - 0.25, cen.z).rotated(Vector3.UP, rot)
 	body.rotation.y = rot
 	houses += 1
+
+# ---------------------------------------------------------------- dungeon gates
+
+const PAD := "res://assets/ruin3/crystal_pad.glb"
+const FRAGS := "res://assets/ruin3/fragments.glb"
+const BEAM_SHADER := """shader_type spatial;
+render_mode unshaded, blend_add, cull_disabled, depth_draw_never;
+uniform vec3 col : source_color = vec3(0.35, 0.8, 1.0);
+void fragment() {
+	float edge = pow(1.0 - abs(dot(NORMAL, vec3(0.0, 0.0, 1.0))), 1.5);
+	float up = 1.0 - UV.y;
+	float flow = 0.75 + 0.25 * sin(UV.y * 30.0 + TIME * 3.0);
+	ALBEDO = col * (1.0 - edge) * flow;
+	ALPHA = (1.0 - edge) * smoothstep(0.0, 0.15, up) * (0.35 + 0.65 * (1.0 - up)) * 0.55;
+}
+"""
+var gate_nodes: Array = []   # {node, data}
+
+## A dungeon gate: the Sky Citadel's crystal pad on a ring of its broken stone slabs, a pale beam rising from it
+## you can see from far off, and a soft light. Stand on it and press USE.
+func _gate(g: Dictionary) -> void:
+	var root := Node3D.new()
+	root.name = "Gate_" + str(g.stage)
+	add_child(root)
+	root.global_position = g.pos
+	var fr: Node = (load(FRAGS) as PackedScene).instantiate()
+	var slabs: Array = []
+	for mi: MeshInstance3D in fr.find_children("*", "MeshInstance3D", true, false): slabs.append(mi.mesh)
+	fr.free()
+	for k in 6:
+		var a := TAU * k / 6.0 + 0.3
+		var mi := MeshInstance3D.new()
+		mi.mesh = slabs[k % slabs.size()]
+		root.add_child(mi)
+		mi.position = Vector3(cos(a) * 4.6, -0.25 + 0.12 * (k % 2), sin(a) * 4.6)
+		mi.rotation = Vector3(0.06 * (k % 3 - 1), -a, 0.05 * ((k + 1) % 3 - 1))
+	var pad: Node3D = (load(PAD) as PackedScene).instantiate()
+	root.add_child(pad)
+	pad.scale = Vector3.ONE * 1.6
+	pad.position = Vector3(0, 0.02, 0)
+	var body := StaticBody3D.new()
+	body.set_meta("surface", "rock")
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = 2.6
+	sh.height = 0.5
+	cs.shape = sh
+	body.add_child(cs)
+	root.add_child(body)
+	body.position = Vector3(0, 0.0, 0)
+	var beam := MeshInstance3D.new()
+	var cy := CylinderMesh.new()
+	cy.top_radius = 1.1
+	cy.bottom_radius = 1.6
+	cy.height = 60.0
+	cy.cap_top = false
+	cy.cap_bottom = false
+	beam.mesh = cy
+	var bm := ShaderMaterial.new()
+	var bs := Shader.new()
+	bs.code = BEAM_SHADER
+	bm.shader = bs
+	beam.material_override = bm
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(beam)
+	beam.position = Vector3(0, 30.0, 0)
+	var l := OmniLight3D.new()
+	l.light_color = Color(0.45, 0.85, 1.0)
+	l.light_energy = 2.2
+	l.omni_range = 12.0
+	root.add_child(l)
+	l.position = Vector3(0, 1.5, 0)
+	gate_nodes.append({"node": root, "data": g})
+
+## The gate you are standing at (within 4 m), or {}.
+func gate_at(p: Vector3) -> Dictionary:
+	for gn in gate_nodes:
+		if Vector2(p.x - gn.data.pos.x, p.z - gn.data.pos.z).length() < 4.0 and absf(p.y - gn.data.pos.y) < 3.0: return gn.data
+	return {}

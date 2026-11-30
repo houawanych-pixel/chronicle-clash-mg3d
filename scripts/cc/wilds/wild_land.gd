@@ -99,7 +99,42 @@ func _pick_towns() -> void:
 		lv = lv / 12.0
 		var i := towns.size()
 		towns.append({"name": TOWN_NAMES[i], "pos": Vector3(p.x, lv, p.y), "yaw": rng.randf() * TAU, "layout": i % 2})
+	_pick_gates()
 
+## Dungeon gates: a crystal warp pad at the end of one of a town's roads (the road leads you to it), on a small
+## levelled dais. {name, stage (the dungeon it opens), pos, town}.
+const GATES := [["Sky Citadel Gate", "citadel", 0]]
+const GATE_R := 7.0
+const GATE_EASE := 15.0
+var gates: Array = []
+
+func _pick_gates() -> void:
+	gates.clear()
+	for g in GATES:
+		var t: Dictionary = towns[int(g[2])] if int(g[2]) < towns.size() else {}
+		if t.is_empty(): continue
+		var best := Vector3.INF
+		var bs := INF
+		for k in 4:
+			for dist in [95.0, 110.0, 80.0, 125.0]:
+				var d := Vector2(0, dist).rotated(float(t.yaw) + PI * 0.5 * k)
+				var x := float(t.pos.x) + d.x
+				var z := float(t.pos.z) + d.y
+				if absf(x) > 380.0 or absf(z) > 380.0: continue
+				var h0 := _raw(x, z)
+				if h0 < SEA + 2.0: continue
+				var lo := h0
+				var hi := h0
+				for a in 8:
+					var hh := _raw(x + cos(TAU * a / 8.0) * 12.0, z + sin(TAU * a / 8.0) * 12.0)
+					lo = minf(lo, hh)
+					hi = maxf(hi, hh)
+					if hh < SEA + 1.0: hi = INF
+				if hi - lo < bs:
+					bs = hi - lo
+					best = Vector3(x, h0, z)
+		if best != Vector3.INF:
+			gates.append({"name": g[0], "stage": g[1], "pos": best, "town": t.name})
 ## 0 out of town .. 1 on a town's square or the roads out of it (no grass or trees there; painted dirt).
 func town_clear(x: float, z: float) -> float:
 	var c := 0.0
@@ -117,6 +152,8 @@ func town_clear(x: float, z: float) -> float:
 func in_town(x: float, z: float, pad := 0.0) -> bool:
 	for t in towns:
 		if Vector2(x - t.pos.x, z - t.pos.z).length() < TOWN_R + pad: return true
+	for g in gates:
+		if Vector2(x - g.pos.x, z - g.pos.z).length() < GATE_R + pad: return true
 	return false
 
 ## The ground's height at a point (m): the wild land, levelled round the towns.
@@ -125,6 +162,9 @@ func height(x: float, z: float) -> float:
 	for t in towns:
 		var d := Vector2(x - t.pos.x, z - t.pos.z).length()
 		if d < TOWN_EASE: h = lerpf(h, float(t.pos.y), 1.0 - smoothstep(TOWN_R, TOWN_EASE, d))
+	for g in gates:
+		var d := Vector2(x - g.pos.x, z - g.pos.z).length()
+		if d < GATE_EASE: h = lerpf(h, float(g.pos.y), 1.0 - smoothstep(GATE_R, GATE_EASE, d))
 	return h
 
 ## The wild land (m). Meadows and rolling hills in the middle, mountains rising toward the rim, lakes sunk into the

@@ -36,6 +36,8 @@ func sites() -> Array:
 	var out: Array = []
 	for t: Dictionary in land.towns:
 		out.append({"kind": "town", "name": str(t.name), "pos": t.pos})
+	for g: Dictionary in land.gates:
+		out.append({"kind": "dungeon", "name": str(g.name), "pos": g.pos})
 	for f in flora.campfires:
 		if is_instance_valid(f): out.append({"kind": "camp", "name": "Camp", "pos": (f as Node3D).global_position})
 	return out
@@ -188,3 +190,26 @@ func start() -> void:
 
 func title_text() -> String:
 	return "THE WILDS"
+
+## USE at a dungeon gate takes you in; anywhere else it is the power's use as before.
+var _gate_hint := ""
+func hud_button(id: String) -> void:
+	if id == "use":
+		var g: Dictionary = towns.gate_at(player.global_position)
+		if not g.is_empty():
+			enter_dungeon(str(g.stage))
+			return
+	super.hud_button(id)
+
+func enter_dungeon(stage: String) -> void:
+	var C = load("res://scripts/citadel/Citadel.gd")
+	C.enter_stage = stage
+	get_tree().change_scene_to_file.call_deferred("res://scenes/citadel.tscn")
+
+func _process(_dt: float) -> void:
+	if player == null or not is_instance_valid(player): return
+	var g: Dictionary = towns.gate_at(player.global_position)
+	var hint := "" if g.is_empty() else "USE: ENTER " + str(g.name).replace(" Gate", "").to_upper()
+	if hint != "" and hint != _gate_hint: hud.say(hint)
+	if hint != "": hud.msg_t = maxf(hud.msg_t, 1.0)
+	_gate_hint = hint

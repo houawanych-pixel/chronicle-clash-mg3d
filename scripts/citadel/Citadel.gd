@@ -174,6 +174,10 @@ func model_path(path: String) -> String:
 	var lite: String = path.replace(".glb", "_lite.glb")
 	return lite if ResourceLoader.exists(lite) else path
 
+## Set by a zone before it changes to this scene (The Wilds' dungeon gates): open straight into that stage, no
+## title card.
+static var enter_stage: String = ""
+
 func _ready() -> void:
 	phone = detect_phone()
 	show_fps = url_has("fps")
@@ -198,7 +202,11 @@ func _ready() -> void:
 	world = Node3D.new()
 	add_child(world)
 	# Direct links: ?village or ?forest opens the title with that stage picked.
-	if url_has("frogtown"):
+	var entering: String = enter_stage
+	enter_stage = ""
+	if entering != "":
+		stage = entering
+	elif url_has("frogtown"):
 		stage = "frogtown"
 		village = frogtown
 		village.enter()
@@ -253,6 +261,8 @@ func _ready() -> void:
 		var it: Node = load("res://scripts/citadel/IslesTest.gd").new()
 		it.set("game", self)
 		add_child(it)
+	if entering != "":
+		start_game.call_deferred()
 	if "--autotest" in OS.get_cmdline_user_args() or web_test:
 		autotest = AutoTestScript.new()
 		autotest.game = self

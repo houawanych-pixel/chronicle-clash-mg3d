@@ -15,7 +15,7 @@ const PARCH := Color(0.96, 0.9, 0.74)
 const BSZ := 74.0       # a block button
 const GAP := 8.0
 const RO := 98.0        # the radar's outer ring
-const RADAR_M := 110.0  # metres from the middle of the radar to its edge
+const RADAR_M := 200.0  # metres from the middle of the radar to its edge
 const STICK_R := 86.0
 const ATTACK_R := 88.0
 
@@ -203,7 +203,8 @@ func _radar(pl: Node3D) -> void:
 	var pp: Vector3 = pl.global_position
 	draw_circle(rc, RO, Color(0.07, 0.05, 0.035, 0.85))
 	# the map: a round polygon whose corners pick the valley picture round you
-	var tex: Texture2D = land.map_texture()
+	var tex: Texture2D = land.radar_texture(pp)   # (a close-up picture round you, made again as you go)
+	var ra: Vector2 = land.radar_at
 	var pts := PackedVector2Array()
 	var uvs := PackedVector2Array()
 	var cols := PackedColorArray()
@@ -212,7 +213,7 @@ func _radar(pl: Node3D) -> void:
 		var sp := Vector2(cos(a), sin(a))
 		pts.append(rc + sp * rad)
 		var wpos: Vector3 = pp + r * (sp.x * RADAR_M) + f * (-sp.y * RADAR_M)
-		uvs.append(Vector2((wpos.x + land.SIZE * 0.5) / land.SIZE, (wpos.z + land.SIZE * 0.5) / land.SIZE))
+		uvs.append(Vector2((wpos.x - ra.x) / land.RADAR_W + 0.5, (wpos.z - ra.y) / land.RADAR_W + 0.5))
 		cols.append(Color.WHITE)
 	draw_polygon(pts, cols, uvs, tex)
 	var to_screen := func(wp: Vector3) -> Vector2:
@@ -291,7 +292,7 @@ func map_move(id: int, p: Vector2, rel: Vector2) -> void:
 		var other: Vector2 = map_fingers[ids[0] if ids[1] == id else ids[1]]
 		var before: float = (map_fingers[id] as Vector2).distance_to(other)
 		var after: float = p.distance_to(other)
-		if before > 8.0: map_zoom = clampf(map_zoom * after / before, 1.0, 8.0)
+		if before > 8.0: map_zoom = clampf(map_zoom * after / before, 1.0, 40.0)
 		map_pan -= rel * 0.5 * map_scale()
 	else:
 		map_pan -= rel * map_scale()
@@ -302,7 +303,7 @@ func map_move(id: int, p: Vector2, rel: Vector2) -> void:
 func _unhandled_input(e: InputEvent) -> void:
 	if not map_open: return
 	if e is InputEventMouseButton and e.pressed:   # (PC: the wheel zooms)
-		if e.button_index == MOUSE_BUTTON_WHEEL_UP: map_zoom = clampf(map_zoom * 1.15, 1.0, 8.0)
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP: map_zoom = clampf(map_zoom * 1.15, 1.0, 40.0)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN: map_zoom = clampf(map_zoom / 1.15, 1.0, 8.0)
 
 func _map(pl: Node3D) -> void:

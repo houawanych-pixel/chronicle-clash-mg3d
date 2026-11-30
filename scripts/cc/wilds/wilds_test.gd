@@ -41,15 +41,15 @@ func _run() -> void:
 	# a lake: find low ground and check it counts as water
 	var lake := Vector3.INF
 	for i in 4000:
-		var x := randf_range(-400, 400)
-		var z := randf_range(-400, 400)
+		var x := randf_range(-7000, 7000)
+		var z := randf_range(-7000, 7000)
 		if land.height(x, z) < land.SEA - 2.0:
 			lake = Vector3(x, land.SEA - 0.5, z)
 			break
 	check(lake != Vector3.INF and land.water.contains(lake), "a lake to swim in at %s" % str(lake))
-	check(land.towns.size() == 3 and world.towns.houses >= 36, "towns: %s, houses %d" % [str(land.towns.map(func(t): return t.name)), world.towns.houses])
-	check(land.height(500, 0) > 80.0 and land.height(0, -500) > 80.0, "mountains round the rim (%.0f m, %.0f m)" % [land.height(500, 0), land.height(0, -500)])
-	world.camera.cam_yaw = 0.0
+	check(land.towns.size() == 8 and world.towns.houses >= 100, "villages: %s, houses %d, roads %d" % [str(land.towns.map(func(t): return t.name)), world.towns.houses, land.roads.size()])
+	check(land.roads.size() >= 7, "dirt roads between the villages: %d" % land.roads.size())
+	check(land.height(-5000, -5000) < land.SEA and land.height(-5000, 0) > 150.0, "New Terra: sea in the ocean tile (%.0f m), the western range high (%.0f m)" % [land.height(-5000, -5000), land.height(-5000, 0)])
 	if OS.get_environment("CC_HIDE") != "":
 		for f in world.flora.campfires: f.get_node(OS.get_environment("CC_HIDE")).visible = false
 	await wait(0.5)
@@ -57,8 +57,8 @@ func _run() -> void:
 	if OS.get_environment("CC_QUICK") != "":
 		var cam := Camera3D.new()
 		world.add_child(cam)
-		cam.global_position = Vector3(0, 90, 60)
-		cam.look_at(Vector3(0, 15, 0))
+		cam.global_position = gp + Vector3(0, 400, 300)
+		cam.look_at(gp)
 		cam.far = 3000.0
 		cam.current = true
 		await wait(0.3)
@@ -75,7 +75,7 @@ func _run() -> void:
 	await wait(1.0)
 	await shot("wilds_back")
 	# walk-in: put Lance 200 m away; the sections follow
-	var far := Vector3(180, 0, 140)
+	var far: Vector3 = gp + Vector3(180, 0, 140)
 	p.global_position = Vector3(far.x, land.height(far.x, far.z) + 0.5, far.z)
 	await wait(5.0)
 	gp = p.global_position
@@ -104,17 +104,19 @@ func _run() -> void:
 		await wait(1.0)
 		check(not world.towns.gate_at(p.global_position).is_empty() and world.hud.msg.begins_with("USE: ENTER"), "standing on the gate: '%s'" % world.hud.msg)
 	# high view: on a hill top looking over the valley
-	var best := Vector3.ZERO
+	var st: Vector3 = land.start_point().pos
+	var best := st
 	var bh := -INF
 	for i in 400:
-		var x := randf_range(-300, 300)
-		var z := randf_range(-300, 300)
+		var x := st.x + randf_range(-600, 600)
+		var z := st.z + randf_range(-600, 600)
 		var hh: float = land.height(x, z)
-		if hh > bh and hh < 90.0:
+		if hh > bh:
 			bh = hh
 			best = Vector3(x, hh, z)
 	p.global_position = best + Vector3(0, 0.5, 0)
-	world.camera.cam_yaw = atan2(best.x, best.z)
+	var tc: Vector3 = st - best
+	world.camera.cam_yaw = atan2(-tc.x, -tc.z)
 	await wait(5.0)
 	await shot("wilds_hill")
 	print("WILDS TEST: %s" % ("ALL PASS" if fails.is_empty() else "FAILED " + str(fails)))

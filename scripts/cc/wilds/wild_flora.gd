@@ -10,13 +10,13 @@ const BOTW_TREE_R_WEB := 380.0
 const BOTW_TREE_CELL := 64.0
 const BOTW_TREE_NEAR := 160.0
 const WOOD := 34.0                     # trees a hectare in a grove
-const BOTW_FIR_HEIGHT := 55.0          # m: above this most trees are firs
+const BOTW_FIR_HEIGHT := 520.0         # m: above this most trees are firs
 const BOTW_LEAF_TOP := Color(0.52, 0.72, 0.26)
 const BOTW_LEAF_BOTTOM := Color(0.13, 0.30, 0.12)
 const BOTW_FIR_TOP := Color(0.24, 0.46, 0.22)
 const BOTW_FIR_BOTTOM := Color(0.08, 0.22, 0.12)
 const BOTW_ROCKS := 4.0
-const BOTW_CAMPFIRES := 5
+const BOTW_CAMPFIRES := 14
 const BOTW_LEAVES := 140
 const BOTW_KIT := true
 const BOTW_KIT_NEAR := 170.0
@@ -228,7 +228,7 @@ func _process(_dt: float) -> void:
 ## Trees per hectare here: groves (big soft patches), clearings between, a few lone trees anywhere green.
 func _wood(x: float, z: float) -> float:
 	var f := 0.5 + 0.32 * sin(x * 0.0102 + 1.1) * sin(z * 0.0088 - 0.4) + 0.18 * sin(x * 0.027 - z * 0.021 + 2.0)
-	return WOOD * (smoothstep(0.42, 0.72, f) + 0.05) * clampf(land.green(x, z) * 1.4, 0.0, 1.0)
+	return WOOD * (smoothstep(0.42, 0.72, f) + 0.05 + land.forest(x, z) * 0.9) * clampf(land.green(x, z) * 1.4, 0.0, 1.0)
 
 func _ok(x: float, z: float) -> float:
 	## the ground height if a tree or rock may stand here, else NAN
@@ -609,8 +609,9 @@ func _campfires() -> void:
 		var x := rng.randf_range(-half, half)
 		var z := rng.randf_range(-half, half)
 		if campfires.is_empty():   # one by the start so you see it
-			x = rng.randf_range(16.0, 24.0)
-			z = rng.randf_range(-24.0, -16.0)
+			var st: Vector3 = land.start_point().pos
+			x = st.x + rng.randf_range(16.0, 24.0)
+			z = st.z + rng.randf_range(-24.0, -16.0)
 		var h := _ok(x, z)
 		if is_nan(h) or land.slope(x, z) > 0.25: continue
 		var f := campfire()

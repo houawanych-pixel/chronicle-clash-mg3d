@@ -11,7 +11,6 @@ const WildsHud = preload("res://scripts/cc/wilds/wilds_hud.gd")
 const Towns = preload("res://scripts/cc/wilds/wild_towns.gd")
 
 const HAZE := Color(0.70, 0.80, 0.90)
-const START := Vector3(0, 0, 6)
 
 var land: Node3D
 var grass: Node3D
@@ -69,8 +68,8 @@ func build_env() -> void:
 	e.fog_mode = Environment.FOG_MODE_DEPTH
 	e.fog_light_color = HAZE
 	e.fog_density = 1.0
-	e.fog_depth_begin = 90.0
-	e.fog_depth_end = 900.0
+	e.fog_depth_begin = 160.0
+	e.fog_depth_end = 2600.0
 	e.fog_depth_curve = 1.0
 	e.fog_sky_affect = 0.25
 	if not OS.has_feature("web"):
@@ -133,7 +132,8 @@ func build_world() -> void:
 	towns.build(land)
 	brazier = Brazier.new()
 	add_child(brazier)
-	brazier.global_position = ground_at(Vector3(5.5, 0, 0))
+	var bp: Vector3 = land.start_point().pos
+	brazier.global_position = ground_at(bp + Vector3(5.5, 0, 0))
 
 func ground_at(p: Vector3) -> Vector3:
 	return Vector3(p.x, land.height(p.x, p.z), p.z)
@@ -167,9 +167,12 @@ func start() -> void:
 	StaminaPool.refill()
 	player = PlayerScript.new()
 	add_child(player)
-	player.global_position = ground_at(START) + Vector3(0, 0.3, 0)
+	var sp: Dictionary = land.start_point()
+	var o: Vector3 = sp.pos
+	player.global_position = o + Vector3(0, 0.3, 0)
 	camera.set_player(player)
-	camera.cam_yaw = 0.0
+	var to_town: Vector3 = sp.look - o
+	camera.cam_yaw = atan2(-to_town.x, -to_town.z)
 	WeatherService.probe = player
 	land.set_focus(player)
 	grass.focus = player
@@ -177,16 +180,16 @@ func start() -> void:
 	# the first sections round you before you can fall through
 	for i in 12:
 		land._process(0.0)
-	metal_crate = crate(ground_at(Vector3(4, 0, -4)) + Vector3(0, 0.6, 0), true)
-	wood_crate = crate(ground_at(Vector3(-4, 0, -4)) + Vector3(0, 0.6, 0), false)
+	metal_crate = crate(ground_at(o + Vector3(4, 0, -4)) + Vector3(0, 0.6, 0), true)
+	wood_crate = crate(ground_at(o + Vector3(-4, 0, -4)) + Vector3(0, 0.6, 0), false)
 	knight = EnemyScript.new()
 	knight.profile = load("res://data/cc/combat/briar_knight.tres")
 	add_child(knight)
-	knight.global_position = ground_at(Vector3(10, 0, -12)) + Vector3(0, 0.2, 0)
+	knight.global_position = ground_at(o + Vector3(10, 0, -12)) + Vector3(0, 0.2, 0)
 	knight.dummy = true
 	knight.route = []
-	add_pickup("warden_greatblade", 100.0, ground_at(Vector3(-3, 0, 9)) + Vector3(0, 0.3, 0))
-	hud.say("THE WILDS. Climb a hill and glide.")
+	add_pickup("warden_greatblade", 100.0, ground_at(o + Vector3(-3, 0, 9)) + Vector3(0, 0.3, 0))
+	hud.say("NEW TERRA. Follow the road to Port Meridian.")
 
 func title_text() -> String:
 	return "THE WILDS"

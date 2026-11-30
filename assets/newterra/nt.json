@@ -1,0 +1,33 @@
+{
+ "cstep": 15,
+ "n": 1876,
+ "places": [
+  {
+   "id": "port_meridian",
+   "name": "Port Meridian",
+   "role": "Capital city",
+   "x": 0,
+   "z": 600
+  },
+  {
+   "id": "iron_foundry",
+   "name": "Iron Foundry",
+   "role": "Elyza air dock (rival)",
+   "x": 500,
+   "z": 5400
+  }
+ ],
+ "size": 15000,
+ "step": 8,
+ "tiles": [
+  "ocean",
+  "coast",
+  "desert",
+  "mountains",
+  "city",
+  "forest",
+  "ice",
+  "industrial",
+  "canyon"
+ ]
+}

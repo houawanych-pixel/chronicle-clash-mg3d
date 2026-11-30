@@ -35,14 +35,26 @@ func _town(t: Dictionary) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(str(t.name))
 	var spots: Array = []
+	var big := bool(t.get("big", false))
+	var r_in := INNER + (6.0 if big else 0.0)
+	var r_out := OUTER + (7.0 if big else 0.0)
 	for q in 4:
 		var diag := deg_to_rad(45.0 + 90.0 * q)
-		spots.append(Vector2(sin(diag), cos(diag)) * INNER)
+		spots.append(Vector2(sin(diag), cos(diag)) * r_in)
 		for sgn: float in [-1.0, 1.0]:
 			var a := diag + deg_to_rad(OUTER_SPREAD) * sgn
-			spots.append(Vector2(sin(a), cos(a)) * OUTER)
+			spots.append(Vector2(sin(a), cos(a)) * r_out)
+	if big:   # the capital: a third ring, two more either side of each diagonal
+		for q in 4:
+			var diag := deg_to_rad(45.0 + 90.0 * q)
+			for sgn: float in [-1.0, 1.0]:
+				spots.append(Vector2(sin(diag + deg_to_rad(11.0) * sgn), cos(diag + deg_to_rad(11.0) * sgn)) * 51.0)
 	var pool: Array = HOUSES.duplicate()
-	pool.shuffle()
+	for i in range(pool.size() - 1, 0, -1):   # (the same shuffle every time)
+		var j := rng.randi_range(0, i)
+		var tmp = pool[i]
+		pool[i] = pool[j]
+		pool[j] = tmp
 	for i in spots.size():
 		var nm: String
 		if i == 0: nm = LANDMARKS[0]

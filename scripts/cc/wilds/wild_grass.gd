@@ -136,7 +136,7 @@ func _grow(k: Vector2i) -> MultiMeshInstance3D:
 		if rng.randf() > 0.55 + 0.45 * patch: continue
 		var h: float = land.height(x, z)
 		var w := rng.randf_range(SIZE.x * 0.7, SIZE.x * 1.2)
-		var ht := rng.randf_range(SIZE.y * 0.6, SIZE.y) * (0.75 + 0.5 * patch)
+		var ht: float = rng.randf_range(SIZE.y * 0.6, SIZE.y) * (0.75 + 0.5 * patch) * land.grass_scale(x, z)   # (short in the villages)
 		xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(w, ht, w)), Vector3(x, h - 0.06, z)))
 	mm.instance_count = xf.size()
 	for i in xf.size(): mm.set_instance_transform(i, xf[i])

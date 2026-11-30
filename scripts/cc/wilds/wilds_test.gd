@@ -10,9 +10,15 @@ func _ready() -> void:
 
 func shot(nm: String) -> void:
 	var d := OS.get_environment("CC_SHOT_DIR")
-	if d == "": return
+	var web := OS.has_feature("web")
+	if d == "" and not web: return
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png(d.path_join(nm + ".png"))
+	var im := get_viewport().get_texture().get_image()
+	if web:   # (the browser test reads window.__shots)
+		var b64 := Marshalls.raw_to_base64(im.save_png_to_buffer())
+		JavaScriptBridge.eval("window.__shots = window.__shots || {}; window.__shots['%s'] = '%s';" % [nm, b64], true)
+	else:
+		im.save_png(d.path_join(nm + ".png"))
 
 func check(ok: bool, what: String) -> void:
 	print(("PASS " if ok else "FAIL ") + what)
@@ -81,4 +87,7 @@ func _run() -> void:
 	await wait(5.0)
 	await shot("wilds_hill")
 	print("WILDS TEST: %s" % ("ALL PASS" if fails.is_empty() else "FAILED " + str(fails)))
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval("window.__done = true;", true)
+		return
 	get_tree().quit(0 if fails.is_empty() else 1)

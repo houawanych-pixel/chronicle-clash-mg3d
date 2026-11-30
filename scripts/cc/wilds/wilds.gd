@@ -18,7 +18,8 @@ var env_node: WorldEnvironment
 
 func _ready() -> void:
 	super._ready()
-	if "--wilds-test" in OS.get_cmdline_user_args():
+	var web_test := OS.has_feature("web") and str(JavaScriptBridge.eval("location.search", true)).contains("wildstest")
+	if "--wilds-test" in OS.get_cmdline_user_args() or web_test:
 		autopilot = true
 		var t: Node = load("res://scripts/cc/wilds/wilds_test.gd").new()
 		t.set("world", self)

@@ -1,0 +1,84 @@
+extends Node
+## -- --wilds-test : The Wilds loads, Lance stands on the ground, grass / trees / lakes are there, sections stream.
+## CC_SHOT_DIR=<dir> saves pictures.
+
+var world: Node3D
+var fails: Array = []
+
+func _ready() -> void:
+	_run.call_deferred()
+
+func shot(nm: String) -> void:
+	var d := OS.get_environment("CC_SHOT_DIR")
+	if d == "": return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(d.path_join(nm + ".png"))
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS " if ok else "FAIL ") + what)
+	if not ok: fails.append(what)
+
+func wait(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+func _run() -> void:
+	var land: Node3D = world.land
+	var p: CharacterBody3D = world.player
+	await wait(4.0)
+	var gp := p.global_position
+	var h: float = land.height(gp.x, gp.z)
+	check(absf(gp.y - h) < 0.6, "Lance stands on the ground (y %.2f, ground %.2f)" % [gp.y, h])
+	check(land.chunks.size() >= 9, "sections round you: %d" % land.chunks.size())
+	check(world.grass.blades() > 2000, "grass clumps: %d, flowers %d" % [world.grass.blades(), world.grass.flowers])
+	check(world.flora.trees > 50, "trees %d, rocks %d, campfires %d, kit %s" % [world.flora.trees, world.flora.rocks, world.flora.campfires.size(), world.flora.kit_on()])
+	check(world.flora.trunks > 0, "trunks with collision: %d" % world.flora.trunks)
+	# a lake: find low ground and check it counts as water
+	var lake := Vector3.INF
+	for i in 4000:
+		var x := randf_range(-400, 400)
+		var z := randf_range(-400, 400)
+		if land.height(x, z) < land.SEA - 2.0:
+			lake = Vector3(x, land.SEA - 0.5, z)
+			break
+	check(lake != Vector3.INF and land.water.contains(lake), "a lake to swim in at %s" % str(lake))
+	check(land.height(500, 0) > 80.0 and land.height(0, -500) > 80.0, "mountains round the rim (%.0f m, %.0f m)" % [land.height(500, 0), land.height(0, -500)])
+	world.camera.cam_yaw = 0.0
+	await wait(0.5)
+	await shot("wilds_start")
+	if OS.get_environment("CC_QUICK") != "":
+		var cam := Camera3D.new()
+		world.add_child(cam)
+		cam.global_position = Vector3(0, 90, 60)
+		cam.look_at(Vector3(0, 15, 0))
+		cam.far = 3000.0
+		cam.current = true
+		await wait(0.3)
+		await shot("wilds_top")
+		get_tree().quit()
+		return
+	world.camera.cam_yaw = PI
+	await wait(1.0)
+	await shot("wilds_back")
+	# walk-in: put Lance 200 m away; the sections follow
+	var far := Vector3(180, 0, 140)
+	p.global_position = Vector3(far.x, land.height(far.x, far.z) + 0.5, far.z)
+	await wait(5.0)
+	gp = p.global_position
+	check(absf(gp.y - land.height(gp.x, gp.z)) < 0.8 and land.ready_round(gp), "sections follow you (y %.2f, ground %.2f)" % [gp.y, land.height(gp.x, gp.z)])
+	await shot("wilds_far")
+	# high view: on a hill top looking over the valley
+	var best := Vector3.ZERO
+	var bh := -INF
+	for i in 400:
+		var x := randf_range(-300, 300)
+		var z := randf_range(-300, 300)
+		var hh: float = land.height(x, z)
+		if hh > bh and hh < 90.0:
+			bh = hh
+			best = Vector3(x, hh, z)
+	p.global_position = best + Vector3(0, 0.5, 0)
+	world.camera.cam_yaw = atan2(best.x, best.z)
+	await wait(5.0)
+	await shot("wilds_hill")
+	print("WILDS TEST: %s" % ("ALL PASS" if fails.is_empty() else "FAILED " + str(fails)))
+	get_tree().quit(0 if fails.is_empty() else 1)

@@ -209,6 +209,8 @@ func _ready() -> void:
 		stage = "forest"
 	elif url_has("trials"):
 		stage = "trials"
+	elif url_has("wilds"):
+		get_tree().change_scene_to_file.call_deferred("res://scenes/systems/cc_wilds.tscn")
 	elif url_has("world"):
 		get_tree().change_scene_to_file.call_deferred("res://scenes/systems/cc_world_slice.tscn")
 	elif url_has("arena"):

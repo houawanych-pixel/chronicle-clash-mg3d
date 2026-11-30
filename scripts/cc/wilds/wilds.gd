@@ -8,6 +8,7 @@ const Land = preload("res://scripts/cc/wilds/wild_land.gd")
 const Grass = preload("res://scripts/cc/wilds/wild_grass.gd")
 const Flora = preload("res://scripts/cc/wilds/wild_flora.gd")
 const WildsHud = preload("res://scripts/cc/wilds/wilds_hud.gd")
+const Towns = preload("res://scripts/cc/wilds/wild_towns.gd")
 
 const HAZE := Color(0.70, 0.80, 0.90)
 const START := Vector3(0, 0, 6)
@@ -15,6 +16,7 @@ const START := Vector3(0, 0, 6)
 var land: Node3D
 var grass: Node3D
 var flora: Node3D
+var towns: Node3D
 var env_node: WorldEnvironment
 
 func _ready() -> void:
@@ -32,6 +34,8 @@ func make_hud() -> Control:
 ## The places on the radar and the map: {kind: town / dungeon / camp, name, pos}.
 func sites() -> Array:
 	var out: Array = []
+	for t: Dictionary in land.towns:
+		out.append({"kind": "town", "name": str(t.name), "pos": t.pos})
 	for f in flora.campfires:
 		if is_instance_valid(f): out.append({"kind": "camp", "name": "Camp", "pos": (f as Node3D).global_position})
 	return out
@@ -121,6 +125,10 @@ func build_world() -> void:
 	flora = Flora.new()
 	flora.name = "WildFlora"
 	add_child(flora)
+	towns = Towns.new()
+	towns.name = "Towns"
+	add_child(towns)
+	towns.build(land)
 	brazier = Brazier.new()
 	add_child(brazier)
 	brazier.global_position = ground_at(Vector3(5.5, 0, 0))

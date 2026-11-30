@@ -47,6 +47,7 @@ func _run() -> void:
 			lake = Vector3(x, land.SEA - 0.5, z)
 			break
 	check(lake != Vector3.INF and land.water.contains(lake), "a lake to swim in at %s" % str(lake))
+	check(land.towns.size() == 3 and world.towns.houses >= 36, "towns: %s, houses %d" % [str(land.towns.map(func(t): return t.name)), world.towns.houses])
 	check(land.height(500, 0) > 80.0 and land.height(0, -500) > 80.0, "mountains round the rim (%.0f m, %.0f m)" % [land.height(500, 0), land.height(0, -500)])
 	world.camera.cam_yaw = 0.0
 	if OS.get_environment("CC_HIDE") != "":
@@ -80,6 +81,16 @@ func _run() -> void:
 	gp = p.global_position
 	check(absf(gp.y - land.height(gp.x, gp.z)) < 0.8 and land.ready_round(gp), "sections follow you (y %.2f, ground %.2f)" % [gp.y, land.height(gp.x, gp.z)])
 	await shot("wilds_far")
+	# a town: stand on its road looking at the square
+	var tw: Dictionary = land.towns[0]
+	var tp: Vector3 = tw.pos + Vector3(Vector2(0, 52).rotated(tw.yaw).x, 0, Vector2(0, 52).rotated(tw.yaw).y)
+	p.global_position = Vector3(tp.x, land.height(tp.x, tp.z) + 0.5, tp.z)
+	var to_c: Vector3 = tw.pos - tp
+	world.camera.cam_yaw = atan2(-to_c.x, -to_c.z)
+	await wait(5.0)
+	gp = p.global_position
+	check(absf(gp.y - land.height(gp.x, gp.z)) < 0.8, "walking into %s (y %.2f, ground %.2f)" % [tw.name, gp.y, land.height(gp.x, gp.z)])
+	await shot("wilds_town")
 	# high view: on a hill top looking over the valley
 	var best := Vector3.ZERO
 	var bh := -INF

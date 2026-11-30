@@ -45,14 +45,91 @@ func _ready() -> void:
 	noise_ridge.frequency = 0.008
 	noise_ridge.fractal_type = FastNoiseLite.FRACTAL_RIDGED
 	noise_ridge.fractal_octaves = 3
+	_pick_towns()
 	ground_mat = make_material()
 	far_mat = make_material()
 	_build_far()
 	_build_water()
 
-## The ground's height at a point (m). Meadows and rolling hills in the middle, mountains rising toward the rim, lakes
-## sunk into the low ground (under SEA).
+# ---------------------------------------------------------------- towns
+
+## The towns (owner, Nov 29 2026: "a map like New Terra ... instead of the city, regular types of cities with
+## dungeons ... not futuristic"): {name, pos (the middle, on its levelled ground), yaw, layout}. Picked on wide, gentle
+## meadows away from the lakes and the rim, far apart; the ground is levelled round each one (TOWN_R, easing out to
+## TOWN_EASE), its square and the four roads out of it painted in as dirt.
+const TOWN_NAMES := ["Brookhollow", "Thornwick", "Ashford"]
+const TOWN_R := 38.0
+const TOWN_EASE := 62.0
+const TOWN_ROAD := 3.2       # m: half the width of the roads out of a town
+var towns: Array = []
+
+func _pick_towns() -> void:
+	towns.clear()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1187
+	var best: Array = []
+	for i in 900:
+		var x := rng.randf_range(-330.0, 330.0)
+		var z := rng.randf_range(-330.0, 330.0)
+		var dc := Vector2(x, z).length()
+		if dc < 110.0 or dc > 400.0: continue
+		var h0 := _raw(x, z)
+		if h0 < 5.0 or h0 > 42.0: continue
+		var lo := h0
+		var hi := h0
+		var wet := false
+		for k in 16:
+			var a := TAU * k / 16.0
+			for rr in [20.0, 40.0, 58.0]:
+				var hh := _raw(x + cos(a) * rr, z + sin(a) * rr)
+				lo = minf(lo, hh)
+				hi = maxf(hi, hh)
+				if hh < SEA + 1.5: wet = true
+		if wet: continue
+		best.append([hi - lo, Vector2(x, z)])
+	best.sort_custom(func(a, b): return a[0] < b[0])
+	for b in best:
+		if towns.size() >= TOWN_NAMES.size(): break
+		var p: Vector2 = b[1]
+		var ok := true
+		for t in towns: if Vector2(t.pos.x, t.pos.z).distance_to(p) < 240.0: ok = false
+		if not ok: continue
+		var lv := 0.0
+		for k in 12: lv += _raw(p.x + cos(TAU * k / 12.0) * 18.0, p.y + sin(TAU * k / 12.0) * 18.0)
+		lv = lv / 12.0
+		var i := towns.size()
+		towns.append({"name": TOWN_NAMES[i], "pos": Vector3(p.x, lv, p.y), "yaw": rng.randf() * TAU, "layout": i % 2})
+
+## 0 out of town .. 1 on a town's square or the roads out of it (no grass or trees there; painted dirt).
+func town_clear(x: float, z: float) -> float:
+	var c := 0.0
+	for t in towns:
+		var d := Vector2(x - t.pos.x, z - t.pos.z)
+		var dl := d.length()
+		if dl > TOWN_EASE: continue
+		c = maxf(c, 1.0 - smoothstep(9.0, 12.0, dl))
+		var ax := d.rotated(-float(t.yaw))
+		var road := 1.0 - smoothstep(TOWN_ROAD - 1.0, TOWN_ROAD + 0.8, minf(absf(ax.x), absf(ax.y)))
+		c = maxf(c, road * (1.0 - smoothstep(TOWN_R, TOWN_EASE, dl)))
+	return c
+
+## How much a town keeps trees and big rocks away here (0 .. 1).
+func in_town(x: float, z: float, pad := 0.0) -> bool:
+	for t in towns:
+		if Vector2(x - t.pos.x, z - t.pos.z).length() < TOWN_R + pad: return true
+	return false
+
+## The ground's height at a point (m): the wild land, levelled round the towns.
 func height(x: float, z: float) -> float:
+	var h := _raw(x, z)
+	for t in towns:
+		var d := Vector2(x - t.pos.x, z - t.pos.z).length()
+		if d < TOWN_EASE: h = lerpf(h, float(t.pos.y), 1.0 - smoothstep(TOWN_R, TOWN_EASE, d))
+	return h
+
+## The wild land (m). Meadows and rolling hills in the middle, mountains rising toward the rim, lakes sunk into the
+## low ground (under SEA).
+func _raw(x: float, z: float) -> float:
 	var h := 14.0 + noise_hills.get_noise_2d(x, z) * 26.0 + noise_detail.get_noise_2d(x, z) * 2.2
 	# the rim: mountains ring the valley so it reads as one place (and holds you in)
 	var e := maxf(absf(x), absf(z)) / (SIZE * 0.5)
@@ -76,7 +153,7 @@ func slope(x: float, z: float) -> float:
 func green(x: float, z: float) -> float:
 	var h := height(x, z)
 	if h < SEA + 0.6: return 0.0
-	return (1.0 - smoothstep(0.55, 1.0, slope(x, z))) * (1.0 - smoothstep(SNOW_LINE - 30.0, SNOW_LINE, h))
+	return (1.0 - smoothstep(0.55, 1.0, slope(x, z))) * (1.0 - smoothstep(SNOW_LINE - 30.0, SNOW_LINE, h)) * (1.0 - town_clear(x, z))
 
 ## The valley as a picture for the radar and the map: n x n pixels over the whole valley (row 0 = north, -z),
 ## painted like the ground (meadow, forest floor, rock, snow, lakes by depth) with soft hill shading from the sun.
@@ -110,6 +187,7 @@ func map_texture(n := 256) -> ImageTexture:
 				c = c.lerp(Color(0.55, 0.52, 0.46), smoothstep(0.55, 0.95, sl))
 				c = c.lerp(Color(0.93, 0.95, 0.98), smoothstep(SNOW_LINE - 12.0, SNOW_LINE + 8.0, h) * (1.0 - smoothstep(0.8, 0.98, sl)))
 				c = c.lerp(Color(0.78, 0.72, 0.55), 1.0 - smoothstep(0.2, 1.6, h))
+				c = c.lerp(Color(0.66, 0.55, 0.38), town_clear(x, z))
 				var sh := clampf(nrm.dot(light), 0.0, 1.0)
 				c = c * (0.62 + 0.5 * sh)
 			im.set_pixel(i, j, c)
@@ -248,6 +326,7 @@ uniform vec3 meadow_b = vec3(0.47, 0.56, 0.22);
 uniform vec3 grass_avg = vec3(0.36, 0.36, 0.063);
 uniform float snow_line = 125.0;
 uniform vec4 hole = vec4(0.0);   // (far sheet) x0 z0 x1 z1: not drawn there (the near sections are)
+uniform vec4 towns[3];           // x, z, yaw, 1 = there: the square and roads are dirt
 varying vec3 wpos;
 varying vec3 wnrm;
 void vertex() {
@@ -272,6 +351,20 @@ void fragment() {
 	float dpatch = smoothstep(0.62, 0.86, sin(wpos.x * 0.009 - 0.4) * sin(wpos.z * 0.0077 + 1.2) * 0.5 + 0.5 + 0.2 * sin(wpos.x * 0.033 - wpos.z * 0.027)) + smoothstep(0.55, 0.75, slope) * 0.45;
 	vec3 col = mix(grass, tf * 0.85, fpatch * 0.55);
 	col = mix(col, td, clamp(dpatch, 0.0, 1.0) * 0.8);
+	for (int i = 0; i < 3; i++) {
+		if (towns[i].w < 0.5) continue;
+		vec2 d = wpos.xz - towns[i].xy;
+		float dl = length(d);
+		if (dl > 62.0) continue;
+		float cy = cos(towns[i].z), sy = sin(towns[i].z);
+		vec2 ax = vec2(d.x * cy + d.y * sy, -d.x * sy + d.y * cy);
+		float wob = sin(wpos.x * 0.7) * 0.3 + sin(wpos.z * 0.9) * 0.3;
+		float road = (1.0 - smoothstep(2.2 + wob, 4.0 + wob, min(abs(ax.x), abs(ax.y)))) * (1.0 - smoothstep(38.0, 62.0, dl));
+		float sq = 1.0 - smoothstep(9.0 + wob, 12.5 + wob, dl);
+		float dirt = max(road, sq);
+		vec3 path = mix(td * vec3(1.05, 1.0, 0.9), tf * 0.9, 0.25 + 0.2 * sin(wpos.x * 1.3 + wpos.z * 0.8));
+		col = mix(col, path, dirt * 0.92);
+	}
 	col = mix(col, tr * vec3(0.92, 0.88, 0.8), smoothstep(0.72, 0.97, slope));
 	// wet sand and pebbles at the lake shores, snow on the peaks (not on the steepest faces)
 	col = mix(col, td * vec3(0.8, 0.78, 0.72), 1.0 - smoothstep(0.2, 2.2, wpos.y));
@@ -309,6 +402,11 @@ func make_material() -> ShaderMaterial:
 	var gl := ground_layers()
 	if gl != null: m.set_shader_parameter("layers", gl)
 	m.set_shader_parameter("snow_line", SNOW_LINE)
+	var tv: Array = []
+	for i in 3:
+		if i < towns.size(): tv.append(Vector4(towns[i].pos.x, towns[i].pos.z, float(towns[i].yaw), 1.0))
+		else: tv.append(Vector4.ZERO)
+	m.set_shader_parameter("towns", tv)
 	return m
 
 # ---------------------------------------------------------------- the lakes

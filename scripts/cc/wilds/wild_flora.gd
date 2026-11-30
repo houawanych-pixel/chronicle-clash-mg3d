@@ -236,6 +236,7 @@ func _ok(x: float, z: float) -> float:
 	if h < land.SEA + 1.2: return NAN
 	if land.slope(x, z) > 0.8: return NAN
 	if Vector2(x, z).length() < 14.0: return NAN   # the start stays open
+	if land.in_town(x, z, 8.0): return NAN
 	return h
 
 func _trunks(root: Node3D) -> void:

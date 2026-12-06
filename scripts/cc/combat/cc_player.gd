@@ -1301,6 +1301,26 @@ func thrust_pose(u: float) -> Dictionary:
 	p["R_Thigh"] = P.leg(-0.3 * k, 0.18)
 	return p
 
+## v(Dec 6, owner: "the idling needs to be more natural"): standing still plays real animator-made clips (CC0
+## Quaternius Universal Animation Library, assets/anim/clips.json): a relaxed idle with the sword away, the sword
+## stance with it out. Code poses stay only where no clip fits.
+static var _clips: RefCounted = null
+static func clip_lib() -> RefCounted:
+	if _clips == null:
+		_clips = load("res://scripts/citadel/ClipPlayer.gd").new()
+		_clips.load_file("res://assets/anim/clips.json")
+	return _clips
+
+func idle_clip(t: float) -> Dictionary:
+	var C: RefCounted = clip_lib()
+	var name: String = "ual_idle" if sheathed else "ual_sword_idle"
+	if not C.has(name):
+		return P.idle_free(t) if sheathed else P.idle(t, true)
+	var p: Dictionary = C.sample(name, t)
+	p.erase("lift")
+	p["blade"] = P.d(0, -1, 0) if sheathed else P.d(0.7, -0.25, 0.25)
+	return p
+
 func pose() -> Dictionary:
 	if glider_node != null:
 		glider_node.visible = state == "glide"
@@ -1377,4 +1397,4 @@ func pose() -> Dictionary:
 		return P.run_free(t * (6.0 + sp), clampf(sp / 6.0, 0.3, 1.0)) if sheathed else P.run(t * (6.0 + sp), clampf(sp / 6.0, 0.3, 1.0))
 	if crouched:
 		return P.crouch(0.0, 0.0)
-	return P.idle_free(t) if sheathed else P.idle(t, true)
+	return idle_clip(t)

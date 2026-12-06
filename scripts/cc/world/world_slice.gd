@@ -69,6 +69,11 @@ func _ready() -> void:
 		var tt2: Node = load("res://scripts/cc/world/tests/travel_tests.gd").new()
 		tt2.set("world", self)
 		add_child(tt2)
+	elif "--look-test" in OS.get_cmdline_user_args():
+		autopilot = true
+		var lt: Node = load("res://scripts/cc/world/tests/look_tests.gd").new()
+		lt.set("world", self)
+		add_child(lt)
 	elif "--world-test" in OS.get_cmdline_user_args():
 		autopilot = true
 		var t: Node = load("res://scripts/cc/world/tests/world_tests.gd").new()

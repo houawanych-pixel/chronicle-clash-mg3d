@@ -166,26 +166,93 @@ func apply(pose: Dictionary, dt: float, rate: float = 14.0) -> void:
 ## instead of in the hand.
 var sheathed: bool = false
 
-func place_on_back() -> void:
-	# Rig space: forward is -Z. Shoulders and hips come from the bones so the
-	# sword follows crouching, leaning and different body sizes.
+## Breath of the Wild way of carrying (owner, Dec 6: "the sword popping out of his back ... needs to look natural"):
+## the sword rides in a scabbard strapped across the back, hilt just above the RIGHT shoulder, the scabbard running
+## down to the LEFT hip at about 35 degrees, flat against the back; the shield hangs over it in the middle of the back.
+## Everything is placed in the CHEST's own frame (Spine02 to Head, shoulder to shoulder), so it turns, leans and
+## breathes with the body instead of poking through it.
+const BACK_ANGLE_DEG: float = 35.0     # the scabbard's lean from straight down, toward the left hip
+const BACK_DEPTH_K: float = 0.19       # how far behind the spine the scabbard lies (x his height / 1.8)
+const BACK_HILT_UP_K: float = 0.36     # hilt above the chest bone
+const BACK_HILT_RIGHT_K: float = 0.11  # ... and toward the right shoulder
+const BACK_LEN_K: float = 0.86         # the whole sword on the back (hilt to tip), x height / 1.8
+const BACK_SHIELD_UP_K: float = -0.2  # the shield's middle below the chest bone (the hilt shows above it)
+var scabbard: MeshInstance3D
+
+func back_frame() -> Array:
+	## [origin, right, up, back] of the chest, in rig space
+	var chest: Vector3 = to_rig * sk.get_bone_global_pose(idx["Spine02"]).origin
+	var head: Vector3 = to_rig * sk.get_bone_global_pose(idx["Head"]).origin
 	var rs: Vector3 = to_rig * sk.get_bone_global_pose(idx["R_Upperarm"]).origin
 	var ls: Vector3 = to_rig * sk.get_bone_global_pose(idx["L_Upperarm"]).origin
-	var lh: Vector3 = to_rig * sk.get_bone_global_pose(idx["L_Thigh"]).origin
-	var fwd: Vector3 = Vector3(0, 0, -1)
+	var up: Vector3 = (head - chest).normalized()
+	var right: Vector3 = rs - ls
+	right = (right - up * right.dot(up)).normalized()
+	var back: Vector3 = right.cross(up).normalized()   # (+Z in the rig: forward is -Z)
+	return [chest, right, up, back]
+
+func build_scabbard() -> void:
 	var k: float = height / 1.8
-	var back_off: Vector3 = -fwd * 0.17 * k
-	# Scaled down a little on the back so a long blade ends at the hip
-	# instead of dragging on the ground; the hilt rises over the shoulder.
-	var sc: float = clampf(0.95 * k / (blade_len + 0.13), 0.55, 1.0)
-	var aim_from: Vector3 = rs.lerp(ls, 0.18) + back_off
-	var tip: Vector3 = lh.lerp(ls, 0.12) + (ls - rs) * 0.1 + back_off
-	var blade_up: Vector3 = (tip - aim_from).normalized()
-	var origin: Vector3 = tip - blade_up * (blade_len + 0.13) * sc
-	var side: Vector3 = blade_up.cross(fwd).normalized()
-	var back: Vector3 = side.cross(blade_up).normalized()
-	sword.transform = Transform3D(Basis(side, blade_up, back).scaled(Vector3.ONE * sc), origin)
-	blade_mat.emission_energy_multiplier = 0.25
+	var leather: StandardMaterial3D = StandardMaterial3D.new()
+	leather.albedo_color = Color("3a2a22")
+	leather.roughness = 0.75
+	var L: float = blade_len + 0.02
+	var w0: float = 0.075
+	var outline: PackedVector2Array = PackedVector2Array()   # a tapered scabbard, rounded at the tip, mouth at the guard
+	outline.append(Vector2(-w0, 0.0))
+	outline.append(Vector2(w0, 0.0))
+	for i in range(0, 7):
+		var u: float = float(i) / 6.0
+		var y: float = lerpf(0.0, L * 0.92, u)
+		outline.append(Vector2(lerpf(w0, w0 * 0.6, u), y))
+	for i in range(0, 7):
+		var a: float = PI * float(i) / 6.0
+		outline.append(Vector2(w0 * 0.6 * cos(a), L * 0.92 + sin(a) * w0 * 0.6))
+	for i in range(6, -1, -1):
+		var u: float = float(i) / 6.0
+		outline.append(Vector2(-lerpf(w0, w0 * 0.6, u), lerpf(0.0, L * 0.92, u)))
+	var dedup: PackedVector2Array = PackedVector2Array()
+	for v: Vector2 in outline:
+		if dedup.is_empty() or dedup[dedup.size() - 1].distance_to(v) > 0.001:
+			dedup.append(v)
+	scabbard = plate(dedup, 0.04, 0.012, leather, 0.0)
+	scabbard.position = Vector3(0, 0.13, 0)
+	var gold: StandardMaterial3D = StandardMaterial3D.new()
+	gold.albedo_color = Color("d8b45a")
+	gold.metallic = 0.85
+	gold.roughness = 0.3
+	var throat: PackedVector2Array = PackedVector2Array([Vector2(-w0 * 1.1, 0.0), Vector2(w0 * 1.1, 0.0), Vector2(w0 * 1.05, 0.09), Vector2(-w0 * 1.05, 0.09)])
+	scabbard.add_child(plate(throat, 0.05, 0.012, gold, 0.0))
+	var chape: PackedVector2Array = PackedVector2Array()
+	for i in range(0, 9):
+		var a2: float = PI + PI * float(i) / 8.0
+		chape.append(Vector2(w0 * 0.68 * cos(a2), L * 0.92 - 0.02 - sin(a2) * w0 * 0.68))
+	scabbard.add_child(plate(chape, 0.05, 0.012, gold, 0.0))
+	scabbard.visible = false
+	sword.add_child(scabbard)
+
+func place_on_back() -> void:
+	if scabbard == null:
+		build_scabbard()
+	var k: float = height / 1.8
+	var f: Array = back_frame()
+	var chest: Vector3 = f[0]
+	var right: Vector3 = f[1]
+	var up: Vector3 = f[2]
+	var back: Vector3 = f[3]
+	var a: float = deg_to_rad(BACK_ANGLE_DEG)
+	var down: Vector3 = (-up * cos(a) - right * sin(a)).normalized()   # hilt to tip: down and toward the left hip
+	var sc: float = clampf(BACK_LEN_K * k / (blade_len + 0.13), 0.5, 1.0)
+	var hilt: Vector3 = chest + up * BACK_HILT_UP_K * k + right * BACK_HILT_RIGHT_K * k + back * BACK_DEPTH_K * k
+	# the sword's own +Y runs from the grip to the tip: on the back that is "down"; its +Z faces out from the back
+	var y: Vector3 = down
+	var z: Vector3 = (back - y * back.dot(y)).normalized()
+	var x: Vector3 = y.cross(z).normalized()
+	# the grip is at the sword's origin: set it so the guard sits at the hilt point, the grip sticking up past it
+	sword.transform = Transform3D(Basis(x, y, z).scaled(Vector3.ONE * sc), hilt - y * 0.11 * sc)
+	blade.visible = false
+	scabbard.visible = true
+	blade_mat.emission_energy_multiplier = 0.0
 
 func place_sword(blade_dir: Vector3) -> void:
 	if not ready_xform and is_inside_tree():
@@ -194,6 +261,9 @@ func place_sword(blade_dir: Vector3) -> void:
 	if sheathed:
 		place_on_back()
 		return
+	blade.visible = true
+	if scabbard != null:
+		scabbard.visible = false
 	var hand: Transform3D = sk.get_bone_global_pose(idx["R_Hand"])
 	var fore: Transform3D = sk.get_bone_global_pose(idx["R_Forearm"])
 	var hand_rig: Vector3 = to_rig * hand.origin
@@ -436,10 +506,13 @@ func place_shield(dt: float) -> void:
 			shield.transform = Transform3D(Basis(Vector3(1, 0, 0), fwd, Vector3.UP), Vector3(0, 0.05, 0))
 			return
 		"back":
-			var rs: Vector3 = to_rig * sk.get_bone_global_pose(idx["R_Upperarm"]).origin
-			var ls: Vector3 = to_rig * sk.get_bone_global_pose(idx["L_Upperarm"]).origin
-			var mid: Vector3 = (rs + ls) * 0.5 + Vector3(0, -0.28 * k, 0) - fwd * 0.2 * k
-			shield.transform = Transform3D(Basis(Vector3(-1, 0, 0), Vector3.UP, -fwd), mid)
+			# over the scabbard, in the middle of the back, hanging from the chest (it moves with the body)
+			var f: Array = back_frame()
+			var bk: Vector3 = f[3]
+			var upc: Vector3 = f[2]
+			var mid: Vector3 = (f[0] as Vector3) + upc * BACK_SHIELD_UP_K * k + bk * (BACK_DEPTH_K + 0.06) * k
+			var tilt: Vector3 = (upc - bk * 0.12).normalized()
+			shield.transform = Transform3D(Basis(-(f[1] as Vector3), tilt, tilt.cross(-(f[1] as Vector3)).normalized()), mid)
 			return
 	var fore: Vector3 = to_rig * sk.get_bone_global_pose(idx["L_Forearm"]).origin
 	var hand: Vector3 = to_rig * sk.get_bone_global_pose(idx["L_Hand"]).origin

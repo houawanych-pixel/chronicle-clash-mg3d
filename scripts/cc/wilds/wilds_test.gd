@@ -114,6 +114,11 @@ func _run() -> void:
 		var bz: Vector3 = house.global_transform.basis.z.normalized()
 		var spot: Vector3 = house.global_position + bz * (hs.z * 0.5 + 0.7)
 		spot.y = land.height(spot.x, spot.z) + 0.3
+		# earlier steps drop Lance from height (fall damage): start this one alive and standing
+		p.hp = 100.0
+		p.velocity = Vector3.ZERO
+		p.vy = 0.0
+		p.go("locomote")
 		p.global_position = spot
 		world.camera.cam_yaw = atan2(bz.x, bz.z)
 		await wait(0.5)

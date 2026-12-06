@@ -1,4 +1,5 @@
 extends "res://scripts/cc/world/world_slice.gd"
+const CCPlayerFreeClimb = preload("res://scripts/cc/combat/cc_player.gd")
 ## THE WILDS (owner, Nov 29 2026: bring the Breath of the Wild terrain from Homelancer to Chronicle Clash): a 1 km
 ## valley of meadows and rolling hills ringed by snowy mountains, with lakes, wind grass, flowers, woods, rocks and
 ## campfires, played with Lance's full moves (run, climb, glide, swim, fight). It loads in sections round you.
@@ -19,6 +20,7 @@ var towns: Node3D
 var env_node: WorldEnvironment
 
 func _ready() -> void:
+	CCPlayerFreeClimb.FREE_CLIMB = true
 	super._ready()
 	var web_test := OS.has_feature("web") and str(JavaScriptBridge.eval("location.search", true)).contains("wildstest")
 	if "--wilds-test" in OS.get_cmdline_user_args() or web_test:
@@ -216,3 +218,7 @@ func _process(_dt: float) -> void:
 	if hint != "" and hint != _gate_hint: hud.say(hint)
 	if hint != "": hud.msg_t = maxf(hud.msg_t, 1.0)
 	_gate_hint = hint
+
+
+func _exit_tree() -> void:
+	CCPlayerFreeClimb.FREE_CLIMB = false

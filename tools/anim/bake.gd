@@ -117,13 +117,39 @@ const UAL_JOBS := [
 	["res://src/ual2.glb", "ual", "Zombie_Scratch", "ual_zombie_attack", false],
 	["res://src/ual2.glb", "ual", "Melee_Hook", "ual_hook_punch", false],
 ]
+## Homelancer mech moves (Dec 2026, owner: "Robotech Battlecry ... good movement with the mech, good aiming ... use real
+## rigs, not code"): two-handed gun hold and shot, the aims up / level / down, hovering, strafing and landings.
+## Bake with -- --only=mech; merged into clips.json.
+const MECH_JOBS := [
+	["res://src/ual1.glb", "ual", "Spell_Double_Idle", "ual_gun2_hold", true],
+	["res://src/ual1.glb", "ual", "Spell_Double_Shoot", "ual_gun2_shoot", true],
+	["res://src/ual1.glb", "ual", "Spell_Double_Enter", "ual_gun2_raise", false],
+	["res://src/ual1.glb", "ual", "Pistol_Aim_Neutral", "ual_pistol_aim", true],
+	["res://src/ual1.glb", "ual", "Pistol_Aim_Up", "ual_pistol_aim_up", true],
+	["res://src/ual1.glb", "ual", "Pistol_Aim_Down", "ual_pistol_aim_down", true],
+	["res://src/ual2.glb", "ual", "Sword_Aerial_Idle", "ual_air_hover", true],
+	["res://src/ual2.glb", "ual", "NinjaJump_Idle", "ual_air_tuck", true],
+	["res://src/ual2.glb", "ual", "LiftAir_Idle", "ual_air_lift", true],
+	["res://src/ual1.glb", "ual", "Jump", "ual_air_fall", true],
+	["res://src/ual1.glb", "ual", "Jump_Land", "ual_jump_land", false],
+	["res://src/ual2.glb", "ual", "NinjaJump_Land", "ual_flip_land", false],
+	["res://src/ual1.glb", "ual", "Dodge_Left", "ual_dodge_l", false],
+	["res://src/ual1.glb", "ual", "Dodge_Right", "ual_dodge_r", false],
+	["res://src/ual1.glb", "ual", "Jog_Left", "ual_strafe_l", true],
+	["res://src/ual1.glb", "ual", "Jog_Right", "ual_strafe_r", true],
+	["res://src/ual1.glb", "ual", "Jog_Bwd", "ual_jog_back", true],
+	["res://src/ual2.glb", "ual", "Turn180_L", "ual_turn180", false],
+]
 const FPS := 30.0
 func _initialize() -> void: run.call_deferred()
 func r4(v: float) -> float: return snappedf(v, 0.0001)
 func run() -> void:
 	var out: Dictionary = {}
 	var jobs: Array = JOBS
-	if "--only=ual" in OS.get_cmdline_user_args():
+	if "--only=mech" in OS.get_cmdline_user_args():
+		jobs = MECH_JOBS
+		out = JSON.parse_string(FileAccess.get_file_as_string("res://clips.json")) if FileAccess.file_exists("res://clips.json") else {}
+	elif "--only=ual" in OS.get_cmdline_user_args():
 		jobs = UAL_JOBS
 		# keep the clips already baked (their sources aren't in the repo)
 		if FileAccess.file_exists("res://clips.json"):

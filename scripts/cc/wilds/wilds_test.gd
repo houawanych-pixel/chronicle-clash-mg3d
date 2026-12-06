@@ -106,7 +106,7 @@ func _run() -> void:
 	# climbing everywhere in the open world (owner, Dec 6): walk into a village house wall and Lance climbs it
 	var house: StaticBody3D = null
 	for b in world.find_children("*", "StaticBody3D", true, false):
-		if b.get_meta("surface", "") == "wood":
+		if b.get_meta("surface", "") == "wood" and b.get_child_count() > 0 and (b.get_child(0) as CollisionShape3D).shape is BoxShape3D:
 			house = b
 			break
 	if house:

@@ -103,6 +103,38 @@ func _run() -> void:
 		p.global_position = gt.pos + Vector3(0.5, 1.0, 0.5)
 		await wait(1.0)
 		check(not world.towns.gate_at(p.global_position).is_empty() and world.hud.msg.begins_with("USE: ENTER"), "standing on the gate: '%s'" % world.hud.msg)
+	# climbing everywhere in the open world (owner, Dec 6): walk into a village house wall and Lance climbs it
+	var house: StaticBody3D = null
+	for b in world.find_children("*", "StaticBody3D", true, false):
+		if b.get_meta("surface", "") == "wood" and b.get_child_count() > 0 and (b.get_child(0) as CollisionShape3D).shape is BoxShape3D:
+			house = b
+			break
+	if house:
+		var hs: Vector3 = (house.get_child(0) as CollisionShape3D).shape.size
+		var bz: Vector3 = house.global_transform.basis.z.normalized()
+		var spot: Vector3 = house.global_position + bz * (hs.z * 0.5 + 0.7)
+		spot.y = land.height(spot.x, spot.z) + 0.3
+		# earlier steps drop Lance from height (fall damage): start this one alive and standing
+		p.hp = 100.0
+		p.velocity = Vector3.ZERO
+		p.vy = 0.0
+		p.go("locomote")
+		p.global_position = spot
+		world.camera.cam_yaw = atan2(bz.x, bz.z)
+		await wait(0.5)
+		p.inp.move = Vector2(0, -1)
+		var climbed := false
+		for i in 40:
+			await wait(0.1)
+			if p.state == "climb":
+				climbed = true
+				break
+		await wait(0.8)
+		await shot("wilds_climb_house")
+		p.inp.move = Vector2.ZERO
+		check(climbed, "climbing a village house wall (state %s)" % p.state)
+	else:
+		check(false, "a house to climb")
 	# high view: on a hill top looking over the valley
 	var st: Vector3 = land.start_point().pos
 	var best := st

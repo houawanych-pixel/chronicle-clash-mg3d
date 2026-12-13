@@ -920,12 +920,26 @@ func wall_hit(height: float, dir: Vector3, length: float = 0.75) -> Dictionary:
 	q.exclude = [get_rid()]
 	return space.intersect_ray(q)
 
+## true while in the open world (set by the Wilds scene)
+static var FREE_CLIMB: bool = false
+
+func climbable_body(n: Node) -> bool:
+	if n == null or n.is_in_group("cc_no_climb"):
+		return false
+	if n.is_in_group("cc_climbable"):
+		return true
+	# free climbing only out in the open world; inside zones (villages, dungeons, hunting grounds) only the
+	# surfaces a zone marks "cc_climbable" can be climbed, so players can't climb over a zone's walls
+	return FREE_CLIMB and (n is StaticBody3D or n is CSGShape3D)
+
 func try_climb(mv: Vector2) -> bool:
 	if no_climb > 0.0 or StaminaPool.is_exhausted or mv.length() < 0.4:
 		return false
 	var dir: Vector3 = cam_dir(mv).normalized()
 	var hit: Dictionary = wall_hit(1.1, dir)
-	if hit.is_empty() or not (hit.collider as Node).is_in_group("cc_climbable"):
+	# (Dec 6, owner: "climbing ... everywhere", Breath of the Wild style): any solid wall, cliff or building can be
+	# climbed; only bodies that move (people, monsters, crates) and anything put in "cc_no_climb" can't
+	if hit.is_empty() or not climbable_body(hit.collider as Node):
 		return false
 	var n: Vector3 = hit.normal
 	if absf(n.y) > 0.5 or dir.dot(-n) < 0.6:

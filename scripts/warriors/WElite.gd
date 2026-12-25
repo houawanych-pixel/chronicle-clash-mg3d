@@ -33,6 +33,7 @@ var second := false             # past half health: faster, calls soldiers
 var foe: Node3D
 var swings := 0
 var glow := Color("ff3346")
+var style := ""                 # warlords: quake / storm / meteor / all, what they call down
 
 func setup(g: Node3D, ar: String, is_boss: bool, nm: String, health: float) -> void:
 	game = g
@@ -48,10 +49,11 @@ func setup(g: Node3D, ar: String, is_boss: bool, nm: String, health: float) -> v
 	rig.set_script(RigScript)
 	add_child(rig)
 	var h := 1.82 * scale_k
-	if g.stage.biome == "snow": glow = Color("58c8ff")
+	var B: Dictionary = g.Biomes.of(g.stage.biome)
+	glow = B.get("glow", glow)
 	rig.setup("res://assets/characters/knight%s.glb" % ("" if boss and not g.phone else "_lite"), h, glow, 1.45 * scale_k * 0.8, 0.3)
 	game.give_arm(rig, "great", glow, scale_k * 0.8)
-	if g.stage.biome == "snow": game.recolour(rig, "knight_frost")
+	if B.skin != "": game.recolour(rig, B.skin)
 	decal = MeshInstance3D.new()
 	var q := PlaneMesh.new()
 	q.size = Vector2(2, 2)
@@ -144,7 +146,7 @@ func tick(dt: float) -> void:
 	global_position = p
 	_animate(dt)
 
-func _wind() -> float: return {"sweep": 0.75, "slam": 1.05, "charge": 0.95, "ring": 1.25}[atk] * (0.82 if second else 1.0)
+func _wind() -> float: return {"sweep": 0.75, "slam": 1.05, "charge": 0.95, "ring": 1.25, "call": 1.3}[atk] * (0.82 if second else 1.0)
 
 func _foe() -> Node3D:
 	var best: Node3D = null
@@ -161,6 +163,7 @@ func _choose(dist: float) -> void:
 	swings += 1
 	var opts := ["sweep", "slam"] if dist < 6.0 * scale_k else ["slam", "charge"]
 	if boss and swings % 4 == 0: opts = ["ring"]
+	if style != "" and swings % 3 == 2: opts = ["call"]
 	atk = opts[randi() % opts.size()]
 	go("wind")
 	spot = foe.global_position
@@ -173,6 +176,7 @@ func _choose(dist: float) -> void:
 			r = 2.9 * scale_k
 			c = spot
 		"ring": r = 11.0
+		"call": r = 3.0
 		"charge":
 			r = 7.5
 			c = global_position + (spot - global_position).normalized() * 6.5
@@ -196,6 +200,9 @@ func _land_blow() -> void:
 			game.sfx("special_blast", -9.0, 1.3)
 			game.shake = maxf(game.shake, 0.7)
 			_hit(here, r, 19.0, 8.0)
+		"call":
+			game.hazard.barrage(style if style != "all" else ["quake", "storm", "meteor"][randi() % 3], 7 if not second else 11, glow)
+			game.vfx.pillar(here, 1.4, 20.0, glow, 0.8)
 		"charge":
 			game.fx.slash(here + Vector3.UP * 1.2 * scale_k, forward(), glow, 3.0 * scale_k, 1.3)
 
@@ -251,7 +258,7 @@ func _animate(dt: float) -> void:
 		rig.apply(C.sample("mx_idle", 0.0), 1.0, 100.0)
 	var pose: Dictionary
 	var hs := Vector2(vel.x, vel.z).length()
-	var big: bool = atk in ["slam", "ring"]
+	var big: bool = atk in ["slam", "ring", "call"]
 	match state:
 		"wind": pose = C.sample("ual_heavy_combo", lerpf(2.05, 2.45, t / _wind())) if big else C.sample("ual_sword_attack", clampf(t / _wind(), 0.0, 1.0) * 0.36)
 		"strike": pose = C.sample("ual_heavy_combo", 2.45 + minf(t, 0.5) * 0.9) if big else C.sample("ual_sword_attack", 0.36 + t * 0.7)

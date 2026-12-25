@@ -43,7 +43,7 @@ const BTN := [["attack", Vector2(-118, 598), 72.0, "ATTACK"], ["strong", Vector2
 func _ready() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	for n in ["world", "highmere", "larkhollow", "icevein"]: art[n] = load("res://assets/warriors/map/%s.jpg" % n)
+	for n in ["world", "highmere", "larkhollow", "icevein", "mistfen", "kestrel_bay", "stonewake", "dread_cay", "moonshoal"]: art[n] = load("res://assets/warriors/map/%s.jpg" % n)
 	for n in ["portrait_lance", "portrait_ally", "portrait_blonde_lance", "portrait_boss"]: art[n] = load("res://assets/citadel/%s.png" % n)
 	for n in ["ranger", "gunner"]: if ResourceLoader.exists("res://assets/warriors/map/face_%s.png" % n): art[n] = load("res://assets/warriors/map/face_%s.png" % n)
 
@@ -172,6 +172,9 @@ func act(a: String) -> void:
 				game.save.party = picks + rest.slice(0, 4 - picks.size())
 				game.store()
 				game.start(pick)
+		"all_open":
+			game.save["all_open"] = not game.save.get("all_open", false)
+			game.store()
 		"back": game.mode = "map"
 		"old": get_tree().change_scene_to_file("res://scenes/citadel.tscn")
 		"talk_close":
@@ -367,12 +370,14 @@ func _map() -> void:
 	draw_texture_rect(art["world"], Rect2(at_map(Vector2.ZERO), Vector2(1448, 1086) * mk), false)
 	# routes between the places, travelled ones lit
 	var o: Array = Stages.ORDER
-	for i in o.size() - 1:
-		var a: Vector2 = Stages.STAGES[o[i]].map
-		var b: Vector2 = Stages.STAGES[o[i + 1]].map
-		var lit: bool = game.unlocked(o[i + 1])
+	var legs: Array = []
+	for id in o: for q in String(Stages.STAGES[id].needs).split(" ", false): legs.append([q, id])
+	for lg in legs:
+		var a: Vector2 = Stages.STAGES[lg[0]].map
+		var b: Vector2 = Stages.STAGES[lg[1]].map
+		var lit: bool = game.unlocked(lg[1])
 		var mid := (a + b) * 0.5 + (b - a).orthogonal() * 0.16
-		var n := 34
+		var n := clampi(int(a.distance_to(b) / 11.0), 4, 44)
 		for j in n:
 			var u := float(j) / n
 			var p := a.lerp(mid, u).lerp(mid.lerp(b, u), u)
@@ -384,15 +389,15 @@ func _map() -> void:
 		var open: bool = game.unlocked(id)
 		var done: bool = id in game.save.cleared
 		var on: bool = id == pick
-		var r := 21.0 + (4.0 * sin(clock * 4.0) if on else 0.0)
+		var r := 17.0 + (4.0 * sin(clock * 4.0) if on else 0.0)
 		if on:
 			for q in 3: draw_arc(c, r + 10.0 + fposmod(clock * 22.0 + q * 14.0, 42.0), 0, TAU, 40, Color(1, 0.9, 0.55, 0.7 - fposmod(clock * 22.0 + q * 14.0, 42.0) / 60.0), 3.0, true)
 		diamond(c, r + 5.0, Color(0.05, 0.06, 0.1, 0.9), GOLD)
 		diamond(c, r - 3.0, (Color("3f8f6a") if s.get("village", false) else Color("a8322c")) if open else Color(0.3, 0.32, 0.36), Color(1, 1, 1, 0.0))
 		_mark(c, "house" if s.get("village", false) else "swords", open)
 		if done: text(c + Vector2(r + 2, -r + 4), "✓" if BOLD.has_char(0x2713) else "OK", 22, GREEN)
-		text(c + Vector2(0, r + 30), s.name, 19, CREAM if open else Color(0.75, 0.77, 0.8))
-		hits.append([Rect2(c - Vector2(42, 42), Vector2(84, 100)), "stage_" + id])
+		text(c + Vector2(0, r + 27), s.name, 17 if on else 14, CREAM if open else Color(0.75, 0.77, 0.8))
+		hits.append([Rect2(c - Vector2(34, 34), Vector2(68, 78)), "stage_" + id])
 	# title and the chosen place
 	draw_rect(Rect2(-10, -200, W + 20, 300), Color(0.01, 0.03, 0.08, 0.55))
 	text(Vector2(40, 66), "CHRONICLE CLASH", 46, CREAM, -1)
@@ -415,17 +420,22 @@ func _map() -> void:
 	para(R.position + Vector2(22, 278), s.blurb, 17, Color(0.86, 0.88, 0.92), 346)
 	var y := R.position.y + 382
 	text(Vector2(R.position.x + 22, y), "DIFFICULTY", 14, Color(0.65, 0.7, 0.78), -1)
-	text(Vector2(R.end.x - 22, y), s.level if not s.has("village") else "PEACEFUL, FOR NOW", 17, {"EASY": Color("ffd34a"), "TOUGH": Color("ff6a5a")}.get(s.level, GREEN), 1)
+	text(Vector2(R.end.x - 22, y), s.level if not s.has("village") else "PEACEFUL, FOR NOW", 17, {"EASY": Color("ffd34a"), "EVEN": Color("ff9a3a"), "TOUGH": Color("ff5a4a"), "INCREDIBLE": Color("b07aff"), "IMPOSSIBLE": Color("c8ccd6"), "BEYOND": Color("ffe9a0")}.get(s.level, GREEN), 1)
 	text(Vector2(R.position.x + 22, y + 28), "FIRST CLEAR", 14, Color(0.65, 0.7, 0.78), -1)
 	text(Vector2(R.end.x - 22, y + 28), "+%d COINS" % s.coins, 17, Color("ffe08a"), 1)
 	if game.save.best.has(pick):
 		text(Vector2(R.position.x + 22, y + 56), "BEST TIME", 14, Color(0.65, 0.7, 0.78), -1)
 		text(Vector2(R.end.x - 22, y + 56), _time(game.save.best[pick]), 17, CREAM, 1)
 	var open: bool = game.unlocked(pick)
-	button(Rect2(R.position + Vector2(22, 474), Vector2(346, 72)), ("ENTER VILLAGE" if s.has("village") else "TO BATTLE") if open else "CLEAR %s FIRST" % Stages.STAGES[s.needs].name.split(" ")[0], "go", true, open)
+	button(Rect2(R.position + Vector2(22, 474), Vector2(346, 72)), ("ENTER VILLAGE" if s.has("village") else "TO BATTLE") if open else "CLEAR %s FIRST" % _first(s.needs), "go", true, open)
 	var bx := W - 370 if left else 30.0
 	button(Rect2(bx, 654, 190, 44), "OLDER STAGES", "old")
+	button(Rect2(bx, 600, 342, 44), "TEST MODE: ALL STAGES OPEN" if game.save.get("all_open", false) else "TEST MODE: OPEN EVERY STAGE", "all_open")
 	button(Rect2(bx + 202, 654, 140, 44), "SOUND OFF" if not game.save.get("mute", false) else "SOUND ON", "mute")
+
+func _first(needs: String) -> String:
+	for q in needs.split(" "): if q not in game.save.cleared: return String(Stages.STAGES[q].name).split(" ")[0 if q != "capital" else 2]
+	return ""
 
 func _mark(c: Vector2, kind: String, on: bool) -> void:
 	var col := CREAM if on else Color(0.65, 0.66, 0.7)
@@ -533,7 +543,7 @@ func _battle() -> void:
 	_talk_line()
 	_banners()
 	if not ult.is_empty(): _ultra()
-	if tip > 0.0 and not calm and game.goal == 0:
+	if tip > 0.0 and not calm and game.goal == 0 and game.stage_id == "highmere" and lines.is_empty():
 		text(Vector2(maxf(502.0, W * 0.5 - 140.0), 600), "ATTACK builds the string, STRONG ends it: five finishers", 16, Color(1, 1, 1, minf(1.0, tip * 0.5)), 0, false)
 
 func _buttons(h: Node3D) -> void:
@@ -666,7 +676,7 @@ func _radar() -> void:
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -9).rotated(-h.yaw + game.cam_yaw), c + Vector2(6, 7).rotated(-h.yaw + game.cam_yaw), c + Vector2(-6, 7).rotated(-h.yaw + game.cam_yaw)]), CREAM)
 	draw_arc(c, R + 4, 0, TAU, 60, GOLD, 3.0, true)
 	var a: String = game.land.area_at(h.global_position)
-	text(c + Vector2(0, R + 24) - Vector2(26, 0), String(game.stage.areas[a].name), 14, CREAM)
+	text(Vector2(W - 80, c.y + R + 24), String(game.stage.areas[a].name), 14, CREAM, 1)
 
 func _spot(p: Vector3) -> Vector2: return to_ui(game.camera.unproject_position(p))
 
@@ -820,7 +830,7 @@ func _win() -> void:
 		text(Vector2(x + 44, 486), "%d K.O." % h.kos, 16, CREAM)
 		x += 150.0
 	var next := ""
-	for id in Stages.STAGES: if Stages.STAGES[id].needs == game.stage_id: next = id
+	for id in Stages.ORDER: if game.stage_id in String(Stages.STAGES[id].needs).split(" ") and id not in game.save.cleared and game.unlocked(id): next = id
 	if next != "": text(Vector2(W * 0.5, 556), "%s IS NOW OPEN" % Stages.STAGES[next].name, 22, SKY)
 	var v: bool = game.stage_id == "highmere"
 	button(Rect2(W * 0.5 - 330, 580, 320, 74), "WORLD MAP", "tomap", not v)

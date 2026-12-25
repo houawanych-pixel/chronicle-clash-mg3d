@@ -39,6 +39,10 @@ func run() -> void:
 	await shot("w_map")
 	game.save.cleared = []
 	check("later stages start locked", not game.unlocked("icevein") and not game.unlocked("bramblehaven"))
+	if ids[0] == "vista":
+		for q in ids.slice(1): await vista(q)
+		get_tree().quit()
+		return
 	if ids[0] == "look":
 		await looks()
 		get_tree().quit()
@@ -51,6 +55,12 @@ func play(id: String) -> void:
 	var t0 := Time.get_ticks_msec()
 	game.start(id)
 	print("WARRIORS load ", id, " ms=", Time.get_ticks_msec() - t0)
+	# a shut gate must really shut the way
+	var leaks: Array = []
+	for g in game.stage.gates:
+		var p: Vector3 = game.land.area_pos(g[1])
+		if not game._reach(g[1]) and not game.land.route(game.hero.global_position, p).is_empty(): leaks.append(g[1])
+	check(id + " gates hold", leaks.is_empty(), str(leaks))
 	await get_tree().create_timer(1.6).timeout
 	await shot(id + "_start")
 	if game.village:
@@ -115,6 +125,8 @@ func drive(dt: float) -> void:
 	if h == null: return
 	var foe: Vector3 = game.pick_target(h.global_position, h.forward(), 5.0 if float(h.d.range) < 5.0 else 9.0, false)
 	mv = Vector2.ZERO
+	var racing: bool = game.goal >= 0 and game.goal < game.stage.goals.size() and game.stage.goals[game.goal].type == "race"
+	if racing: foe = Vector3.INF
 	if foe == Vector3.INF or game.goal_wait > 0.0:
 		if game.trail.size() > 1:
 			var on: Vector2 = game.trail[mini(3, game.trail.size() - 1)]
@@ -232,3 +244,33 @@ func snow_looks() -> void:
 	game.cam_yaw = 0.6
 	await hold(2.5)
 	await shot("e_lake")
+
+## four pictures of a stage: the start, the middle of the fight, the warlord's court, and from above
+func vista(id: String) -> void:
+	game.save["all_open"] = true
+	game.start(id)
+	await hold(3.0)
+	await shot(id + "_1")
+	var ks: Array = game.stage.areas.keys()
+	var mid: String = game.stage.goals[mini(2, game.stage.goals.size() - 1)].at[0]
+	var boss: String = ks[ks.size() - 1]
+	for q in [[mid, 2], [boss, 3]]:
+		var a: Vector3 = game.land.area_pos(q[0])
+		game.hero.global_position = game.land.ground(a + Vector3(0, 0, float(game.stage.areas[q[0]].r) * 0.45))
+		game.hero.safe_t = 99.0
+		game.crowd.fill(q[0], 16)
+		game.cam_yaw = 0.0
+		game.cam_pitch = -0.1
+		game.look_t = 9.0
+		await hold(2.2)
+		await shot("%s_%d" % [id, q[1]])
+	game.set_process(false)
+	game.hud.visible = false
+	game.camera.global_position = Vector3(20, 150, 215)
+	game.camera.look_at(Vector3(0, 10, -10))
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await shot(id + "_4")
+	game.set_process(true)
+	game.hud.visible = true
+	print("WARRIORS vista ", id, " prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))

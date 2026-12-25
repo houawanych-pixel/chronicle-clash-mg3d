@@ -3,6 +3,7 @@ extends Node3D
 ## painted with the Wilds' ground shader. Everything stands on height(x, z); keep() holds anyone inside the walls.
 ## Gives wild_grass.gd and wild_flora.gd the same calls as wild_land.gd, so both grow here unchanged.
 const Wild = preload("res://scripts/cc/wilds/wild_land.gd")
+const Biomes = preload("res://scripts/warriors/WBiomes.gd")
 const SIZE := 380.0
 const STEP := 2.0
 const N := 191
@@ -22,10 +23,15 @@ var gates: Array = []               # {a, b, c (centre), d (direction), w, goal,
 var solids: Array = []              # [Vector2, radius] houses and props you cannot walk through
 var mat: ShaderMaterial
 var map_tex: ImageTexture
+var B: Dictionary                   # this land's look (WBiomes)
+var water_y := -999.0             # wading level, if there is water
+var far_h: Callable
 
 func build(st: Dictionary) -> void:
 	stage = st
 	biome = st.biome
+	B = Biomes.of(biome)
+	if B.has("liquid") and B.liquid[0] != "lava": water_y = B.liquid[1]
 	warp.seed = hash(st.name) % 9999
 	warp.frequency = 0.022
 	bump.seed = 5
@@ -50,6 +56,7 @@ func build(st: Dictionary) -> void:
 	_paint()
 	_mesh_near()
 	_mesh_far()
+	_liquids()
 	for g in st.gates: _gate(g)
 	_ways()
 
@@ -90,13 +97,33 @@ static func _smin(a: float, b: float, k: float) -> float:
 
 func _hill(x: float, z: float, d: float, lvl: float) -> float:
 	var h := lvl + bump.get_noise_2d(x, z) * 1.5
-	if d > 0.0:
+	for q in stage.get("pools", []):
+		var pd := Vector2(x, z).distance_to(q[0]) / (float(q[1]) * 1.35)
+		if pd < 1.0: h -= float(q[2]) * (1.0 - smoothstep(0.45, 1.0, pd))
+	var s := _shore(x, z)
+	if d > 0.0 and B.has("walls"):
+		# a city wall, not a cliff: flat streets behind it, hills far off
+		h += smoothstep(40.0, 130.0, d) * (crag.get_noise_2d(x, z) + 0.45) * 34.0
+	elif d > 0.0 and s >= 1.0:
+		h = lerpf(h, -9.0, smoothstep(0.0, 26.0, d))
+	elif d > 0.0:
+		var lv := h
 		var c := crag.get_noise_2d(x, z)
 		# two broken steps of rock with ledges, not one smooth bank
 		var e := d + chip.get_noise_2d(x, z) * 4.5 * smoothstep(0.0, 3.0, d)
-		h += smoothstep(0.0, 4.2, e) * (8.0 + c * 4.0) + smoothstep(6.0, 10.5, e) * (8.0 + c * 7.0) + maxf(0.0, d - 9.0) * 0.32 + (c + 0.25) * 26.0 * smoothstep(8.0, 70.0, d)
+		# low enough to see the country beyond, high enough to hold you
+		var cl: float = B.get("cliff", 0.62)
+		h += smoothstep(0.0, 4.2, e) * (8.0 + c * 4.0) * maxf(cl, 0.62) + (smoothstep(6.0, 10.5, e) * (8.0 + c * 7.0) + maxf(0.0, d - 9.0) * 0.22 + (c + 0.1) * 26.0 * smoothstep(8.0, 70.0, d)) * cl
 		h += absf(chip.get_noise_2d(x * 1.7, z * 1.7)) * 3.2 * smoothstep(0.5, 4.0, d)
+		if s > 0.0: h = lerpf(h, lerpf(lv, -9.0, smoothstep(0.0, 26.0, d)), smoothstep(0.0, 1.0, s))
 	return h
+
+## 0 = land side, 1 = open sea side
+func _shore(x: float, z: float) -> float:
+	if not stage.has("shore"): return 0.0
+	return clampf((Vector2(x, z).dot(stage.shore[0]) - float(stage.shore[1])) / 16.0, 0.0, 1.0)
+
+func wet(p: Vector3) -> float: return maxf(0.0, water_y - height(p.x, p.z)) if water_y > -900.0 else 0.0
 
 func _at(g: PackedFloat32Array, x: float, z: float) -> float:
 	var u := clampf((x + SIZE * 0.5) / STEP, 0.0, N - 1.001)
@@ -116,10 +143,12 @@ func ground(p: Vector3) -> Vector3: return Vector3(p.x, height(p.x, p.z), p.z)
 func slope(x: float, z: float) -> float:
 	var h := height(x, z)
 	return maxf(absf(height(x + 1.5, z) - h), absf(height(x, z + 1.5) - h)) / 1.5
-func in_town(x: float, z: float, _pad := 0.0) -> bool: return absf(x) > SIZE * 0.5 - 4.0 or absf(z) > SIZE * 0.5 - 4.0 or outside(x, z) < 5.0
+func in_town(x: float, z: float, _pad := 0.0) -> bool: return B.has("walls") or absf(x) > SIZE * 0.5 - 4.0 or absf(z) > SIZE * 0.5 - 4.0 or outside(x, z) < 5.0
 func grass_scale(x: float, z: float) -> float: return lerpf(0.5, 0.95, smoothstep(-6.0, 2.0, outside(x, z)))
 func green(x: float, z: float) -> float:
-	if biome == "snow": return 0.0
+	if not B.has("grass"): return 0.0
+	if water_y > -900.0 and height(x, z) < water_y + 0.25: return 0.0
+	if B.has("snow_y") and height(x, z) > float(B.snow_y) - 30.0: return 0.0
 	return (1.0 - smoothstep(0.7, 1.3, slope(x, z))) * (1.0 - _at(rs, x, z)) * 1.0
 func forest(x: float, z: float) -> float: return 0.9 if outside(x, z) > 8.0 else 0.2
 func start_point() -> Dictionary: return {"pos": area_pos(stage.start)}
@@ -222,17 +251,20 @@ func _paint() -> void:
 	var im := Image.create(N, N, false, Image.FORMAT_RGB8)
 	var rd := Image.create(N, N, false, Image.FORMAT_R8)
 	var mp := Image.create(N, N, false, Image.FORMAT_RGBA8)
-	var low := {"meadow": Color(0.27, 0.40, 0.12), "autumn": Color(0.38, 0.36, 0.13), "snow": Color(0.80, 0.86, 0.93)}[biome] as Color
-	var hi := {"meadow": Color(0.38, 0.47, 0.16), "autumn": Color(0.48, 0.38, 0.15), "snow": Color(0.90, 0.94, 0.98)}[biome] as Color
+	var low := B.low as Color
+	var hi := B.hi as Color
 	for j in N:
 		for i in N:
 			var k := j * N + i
 			var x := i * STEP - SIZE * 0.5
 			var z := j * STEP - SIZE * 0.5
 			var c := low.lerp(hi, clampf(bump.get_noise_2d(x * 0.6, z * 0.6) + 0.5, 0.0, 1.0))
+			if water_y > -900.0:     # beaches, mud
+				var sandy := 1.0 - smoothstep(0.3, 2.0 if B.liquid[0] != "swamp" else 0.6, hs[k] - water_y)
+				c = c.lerp({"water": Color(0.80, 0.70, 0.48), "swamp": Color(0.20, 0.17, 0.10), "moonwater": Color(0.52, 0.52, 0.72)}[B.liquid[0]], sandy)
 			if ds[k] > 6.0: c = c.darkened(0.14)
 			im.set_pixel(i, j, c)
-			rd.set_pixel(i, j, Color(rs[k] * (0.55 if biome == "snow" else 1.0), 0, 0))
+			rd.set_pixel(i, j, Color(rs[k] * float(B.get("road", 1.0)), 0, 0))
 			# the battle map: open ground bright, cliffs shaded away
 			var hx := hs[j * N + mini(i + 1, N - 1)] - hs[j * N + maxi(i - 1, 0)]
 			var hz := hs[mini(j + 1, N - 1) * N + i] - hs[maxi(j - 1, 0) * N + i]
@@ -242,6 +274,7 @@ func _paint() -> void:
 			m = (m * 0.35).lerp(m * 1.25, inside)
 			var edge := 1.0 - smoothstep(0.0, 2.2, absf(ds[k]))
 			m = m.lerp(Color(0.95, 0.82, 0.5), edge * 0.7)
+			if hs[k] < water_y: m = m.lerp({"water": Color(0.2, 0.6, 0.8), "swamp": Color(0.25, 0.32, 0.16), "moonwater": Color(0.35, 0.4, 0.85)}[B.liquid[0]], 0.7)
 			m.a = 0.95 - smoothstep(14.0, 40.0, ds[k]) * 0.95
 			mp.set_pixel(i, j, m)
 	map_tex = ImageTexture.create_from_image(mp)
@@ -249,20 +282,32 @@ func _paint() -> void:
 	sh.code = Wild.GROUND_SHADER.replace("col = mix(col, tr * vec3(0.92, 0.88, 0.8), smoothstep(0.72, 0.97, slope));", """
 	float band = 0.5 + 0.5 * sin(wpos.y * 1.25 + sin(wpos.x * 0.11) * 1.6 + sin(wpos.z * 0.13) * 1.4);
 	vec3 r3 = mix(texture(layers, vec3(wpos.zy / 9.0, 3.0)).rgb, texture(layers, vec3(wpos.xy / 9.0, 3.0)).rgb, smoothstep(0.35, 0.65, abs(wnrm.z)));
-	vec3 rocky = r3 * mix(rock_a, rock_b, band) * (0.8 + 0.4 * smoothstep(-0.2, 0.6, wnrm.y));
-	col = mix(col, rocky, smoothstep(0.34, 0.62, slope + (r3.g - 0.4) * 0.25));""").replace("uniform float size = 15000.0;", "uniform float size = 15000.0;\nuniform vec3 rock_a = vec3(0.62, 0.60, 0.62);\nuniform vec3 rock_b = vec3(0.98, 0.93, 0.88);\nuniform float light = 0.7;").replace("ALBEDO = col;", """float drift = 0.5 + 0.5 * sin(wpos.x * 0.21 + sin(wpos.z * 0.17) * 2.0) * sin(wpos.z * 0.24 + 1.0);
+	vec3 rocky = r3 * mix(rock_a, rock_b, 0.5 + (band - 0.5) * band_k * smoothstep(420.0, 140.0, distance(wpos, CAMERA_POSITION_WORLD))) * (0.8 + 0.4 * smoothstep(-0.2, 0.6, wnrm.y));
+	col = mix(col, rocky, smoothstep(0.34, 0.62, slope + (r3.g - 0.4) * 0.25));""").replace("uniform float size = 15000.0;", "uniform float size = 15000.0;\nuniform vec3 rock_a = vec3(0.62, 0.60, 0.62);\nuniform vec3 rock_b = vec3(0.98, 0.93, 0.88);\nuniform float light = 0.7;\nuniform vec3 road_tint = vec3(1.0);\nuniform float paving = 0.0;\nuniform float band_k = 0.5;").replace("ALBEDO = col;", """float drift = 0.5 + 0.5 * sin(wpos.x * 0.21 + sin(wpos.z * 0.17) * 2.0) * sin(wpos.z * 0.24 + 1.0);
 	vec3 ice = mix(vec3(0.50, 0.58, 0.70), vec3(0.66, 0.71, 0.78), drift) * (0.82 + 0.3 * tf.g / 0.5 * 0.5);
 	ice = mix(ice, vec3(0.42, 0.47, 0.56) * (0.7 + 0.6 * td.g), dirt * 0.75);
+	col *= mix(vec3(1.0), road_tint, dirt);
+	if (paving > 0.5 && wnrm.y > 0.75) {
+		// worn flagstones: offset rows, mortar, each stone its own shade
+		vec2 fp = wpos.xz / vec2(1.5, 1.0); fp.x += 0.5 * mod(floor(fp.y), 2.0);
+		vec2 fc = abs(fract(fp) - 0.5) * vec2(1.5, 1.0);
+		float mortar = smoothstep(0.045, 0.0, min(0.75 - fc.x, 0.5 - fc.y));
+		float shade = fract(sin(dot(floor(fp), vec2(12.98, 78.23))) * 43758.5);
+		vec3 stone = base * (0.82 + 0.34 * shade) * (0.75 + 0.5 * r3.g);
+		col = mix(stone, stone * 0.45, mortar);
+	}
 	ALBEDO = mix(col * light, ice, snow);""").replace("col, 1.35) * vec3(1.04, 1.0, 0.86)", "col, 1.08) * vec3(1.0, 1.0, 0.92)")
 	mat = ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("layers", Wild.ground_layers())
-	if biome == "autumn": mat.set_shader_parameter("light", 0.92)
-	if biome == "snow":
-		mat.set_shader_parameter("rock_a", Vector3(0.50, 0.58, 0.72))
-		mat.set_shader_parameter("rock_b", Vector3(0.78, 0.88, 1.02))
+	mat.set_shader_parameter("light", B.light)
+	mat.set_shader_parameter("road_tint", B.get("road_tint", Vector3.ONE))
+	mat.set_shader_parameter("paving", B.get("paving", 0.0))
+	mat.set_shader_parameter("band_k", B.get("bands", 0.45))
+	mat.set_shader_parameter("rock_a", B.rock[0])
+	mat.set_shader_parameter("rock_b", B.rock[1])
 	mat.set_shader_parameter("size", SIZE)
-	mat.set_shader_parameter("snow_line", -900.0 if biome == "snow" else 1150.0)
+	mat.set_shader_parameter("snow_line", -900.0 if B.get("snow", false) else B.get("snow_y", 1150.0))
 	mat.set_shader_parameter("cmap", ImageTexture.create_from_image(im))
 	mat.set_shader_parameter("roads", ImageTexture.create_from_image(rd))
 	var tv: Array = []
@@ -308,14 +353,147 @@ func _mesh_far() -> void:
 	var st := 38.0
 	var n := int(FAR * 2.0 / st / 2.0) * 2
 	var o := -n * st * 0.5
-	_sheet(n, st, o, func(i: int, j: int) -> float:
-		var x := o + i * st
-		var z := o + j * st
+	far_h = func(x: float, z: float) -> float:
 		var e := maxf(absf(x), absf(z)) - SIZE * 0.5
 		var h := height(x, z)
 		if e <= 0.0: return h - (0.0 if e > -st * 0.5 else 12.0)
 		var c := crag.get_noise_2d(x * 0.32, z * 0.32)
-		return h + (c + 0.12) * 330.0 * smoothstep(20.0, 520.0, e) + e * 0.05, SIZE * 0.5 - st * 0.4)
+		var land_h := h + (c + 0.12) * 330.0 * smoothstep(20.0, 520.0, e) * (0.35 if B.has("walls") else 1.0) + e * 0.05
+		return lerpf(land_h, -14.0, smoothstep(0.0, 1.0, _shore(x, z) if absf(z) < 900.0 else 0.0))
+	_sheet(n, st, o, func(i: int, j: int) -> float: return far_h.call(o + i * st, o + j * st), SIZE * 0.5 - st * 0.4)
+
+## sea and marsh lie flat over everything; lava sits in its own bowls (and nobody walks into those)
+func _liquids() -> void:
+	if B.has("liquid") and B.liquid[0] != "lava":
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(FAR * 2.0, FAR * 2.0) if stage.has("shore") else Vector2(SIZE, SIZE)
+		_liquid(pm, Vector3(0, B.liquid[1], 0), B.liquid[0])
+	for q in stage.get("pools", []):
+		var c: Vector2 = q[0]
+		var lvl: float = 0.0
+		for i in 8: lvl += height(c.x + cos(i * 0.785) * float(q[1]) * 1.25, c.y + sin(i * 0.785) * float(q[1]) * 1.25) / 8.0
+		var pm := PlaneMesh.new()
+		pm.size = Vector2.ONE * float(q[1]) * 2.7
+		_liquid(pm, Vector3(c.x, lvl - float(q[2]) * 0.42, c.y), q[3])
+		if q[3] == "lava": solids.append([c, float(q[1]) * 1.02])
+
+func _liquid(m: Mesh, at: Vector3, kind: String) -> void:
+	var sh := Shader.new()
+	sh.code = LAVA if kind == "lava" else WATER
+	var mt := ShaderMaterial.new()
+	mt.shader = sh
+	if kind != "lava":
+		var c: Array = {"water": [Vector3(0.02, 0.30, 0.42), Vector3(0.16, 0.66, 0.70), 0.78], "swamp": [Vector3(0.07, 0.10, 0.05), Vector3(0.24, 0.30, 0.15), 0.72], "moonwater": [Vector3(0.05, 0.07, 0.28), Vector3(0.40, 0.46, 0.95), 0.80]}[kind]
+		mt.set_shader_parameter("deep", c[0])
+		mt.set_shader_parameter("shine", c[1])
+		mt.set_shader_parameter("body", c[2])
+		mt.set_shader_parameter("depth_map", _depth_map())
+		mt.set_shader_parameter("size", SIZE)
+		mt.set_shader_parameter("level", at.y)
+	var mi := MeshInstance3D.new()
+	mi.mesh = m
+	mi.material_override = mt
+	mi.position = at
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+
+var _dm: ImageTexture
+func _depth_map() -> ImageTexture:
+	if _dm: return _dm
+	var im := Image.create(N, N, false, Image.FORMAT_RF)
+	for j in N: for i in N: im.set_pixel(i, j, Color(hs[j * N + i], 0, 0))
+	im.convert(Image.FORMAT_RH)
+	_dm = ImageTexture.create_from_image(im)
+	return _dm
+
+const WATER := """shader_type spatial;
+render_mode cull_disabled, depth_draw_opaque, specular_schlick_ggx;
+uniform vec3 deep; uniform vec3 shine; uniform float body = 0.8; uniform float size = 380.0; uniform float level = 2.0;
+uniform sampler2D depth_map : filter_linear, repeat_disable;
+varying vec3 wp;
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1, 0), vec2(127.1, 311.7)), dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5);
+	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wp.xz;
+	float t = TIME;
+	float a = n2(p * 0.35 + vec2(t * 0.35, t * 0.2)) + n2(p * 0.8 - vec2(t * 0.3, -t * 0.42)) * 0.5;
+	float b = n2(p * 0.35 + vec2(t * 0.35 + 0.35, t * 0.2)) + n2(p * 0.8 - vec2(t * 0.3 - 0.35, -t * 0.42)) * 0.5;
+	float near = smoothstep(260.0, 30.0, length(p - CAMERA_POSITION_WORLD.xz));
+	vec3 wn = normalize(vec3((a - b) * 0.9 * near, 1.0, (n2(p * 0.35 + vec2(t * 0.35, t * 0.2 + 0.35)) - n2(p * 0.35 + vec2(t * 0.35, t * 0.2))) * 0.9 * near));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	vec2 uv = p / size + 0.5;
+	float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+	float d = mix(9.0, level - texture(depth_map, uv).r, inside);
+	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	float foam = smoothstep(0.55, 0.0, d + sin(t * 1.4 + n2(p * 0.2) * 7.0) * 0.16) * smoothstep(0.42, 0.72, n2(p * 1.9 + t * 0.25) + 0.25 * (1.0 - d));
+	float glint = smoothstep(1.18, 1.3, a) * near;
+	ALBEDO = mix(mix(shine, deep, smoothstep(0.1, 3.5, d)), shine * 1.25, fr * 0.65) + (foam * 0.65 + glint * 0.22);
+	ROUGHNESS = 0.42; SPECULAR = 0.22;
+	ALPHA = clamp(mix(0.30, body, smoothstep(0.0, 1.6, d)) + foam * 0.5 + fr * 0.25, 0.0, 0.97);
+}
+"""
+const LAVA := """shader_type spatial;
+render_mode unshaded, cull_disabled;
+varying vec3 wp;
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1, 0), vec2(127.1, 311.7)), dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5);
+	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec2 p = wp.xz * 0.55;
+	float w = n2(p * 0.7 + TIME * 0.06) * 2.2;
+	float r = abs(n2(p + w + vec2(TIME * 0.08, 0.0)) - 0.5) * 2.0;
+	r = min(r, abs(n2(p * 2.1 - w + 9.0) - 0.5) * 2.4 + 0.12);
+	float hot = 1.0 - smoothstep(0.0, 0.42, r);
+	float pulse = 0.85 + 0.15 * sin(TIME * 1.7 + wp.x * 0.3);
+	vec3 c = mix(vec3(0.20, 0.03, 0.01), vec3(1.0, 0.28, 0.03), smoothstep(0.0, 0.6, hot));
+	ALBEDO = mix(c, vec3(1.0, 0.86, 0.35), smoothstep(0.6, 1.0, hot)) * pulse * 1.15;
+}
+"""
+
+## The line where the open ground ends, as walkable loops: city walls follow it.
+func rim(level: float) -> Array:
+	var next := {}
+	var pts := {}
+	var key := func(i: int, j: int, v: bool) -> int: return (j * N + i) * 2 + int(v)
+	for j in N - 1:
+		for i in N - 1:
+			var a := ds[j * N + i] - level
+			var b := ds[j * N + i + 1] - level
+			var c := ds[(j + 1) * N + i + 1] - level
+			var d := ds[(j + 1) * N + i] - level
+			var e: Array = []     # crossings: [edge key, inside-first?]
+			var put := func(k: int, x0: float, y0: float, x1: float, y1: float, f0: float, f1: float) -> void:
+				var t := f0 / (f0 - f1)
+				pts[k] = Vector2(lerpf(x0, x1, t), lerpf(y0, y1, t)) * STEP - Vector2.ONE * SIZE * 0.5
+				e.append([k, f0 < 0.0])
+			if (a < 0.0) != (b < 0.0): put.call(key.call(i, j, false), i, j, i + 1, j, a, b)
+			if (b < 0.0) != (c < 0.0): put.call(key.call(i + 1, j, true), i + 1, j, i + 1, j + 1, b, c)
+			if (c < 0.0) != (d < 0.0): put.call(key.call(i, j + 1, false), i + 1, j + 1, i, j + 1, c, d)
+			if (d < 0.0) != (a < 0.0): put.call(key.call(i, j, true), i, j + 1, i, j, d, a)
+			if e.size() == 2:
+				if e[0][1]: next[e[0][0]] = e[1][0]
+				else: next[e[1][0]] = e[0][0]
+	var loops: Array = []
+	while not next.is_empty():
+		var k0: int = next.keys()[0]
+		var l := PackedVector2Array()
+		var k := k0
+		while next.has(k):
+			l.append(pts[k])
+			var q: int = next[k]
+			next.erase(k)
+			k = q
+		if pts.has(k): l.append(pts[k])
+		# even spacing, about 3 m
+		var o := PackedVector2Array([l[0]])
+		for q in l: if q.distance_to(o[o.size() - 1]) >= 3.0: o.append(q)
+		if o.size() > 6:
+			o.append(o[0])
+			loops.append(o)
+	return loops
 
 func _gate(g: Array) -> void:
 	var a: Dictionary = stage.areas[g[0]]

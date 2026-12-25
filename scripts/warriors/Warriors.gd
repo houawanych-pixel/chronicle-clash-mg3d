@@ -13,6 +13,9 @@ const Vfx = preload("res://scripts/warriors/WVfx.gd")
 const Hud = preload("res://scripts/warriors/WHud.gd")
 const Village = preload("res://scripts/warriors/WVillage.gd")
 const Arms = preload("res://scripts/warriors/WArms.gd")
+const Biomes = preload("res://scripts/warriors/WBiomes.gd")
+const Hazard = preload("res://scripts/warriors/WHazard.gd")
+const PROPS := "res://scripts/warriors/WProps.gd"
 const FxScript = preload("res://scripts/citadel/Fx.gd")
 const Clips = preload("res://scripts/citadel/ClipPlayer.gd")
 const SAVE := "user://warriors.json"
@@ -69,6 +72,9 @@ var voices: Array = []
 var bank := {}
 var spark: Texture2D
 var smash_cd := 0.0
+var hazard: Node3D
+var goal_t := 0.0
+var goal_call := 0.0
 var unlock_all := false
 
 func url(word: String) -> bool:
@@ -147,10 +153,8 @@ func _world() -> void:
 ## sky, sun and air for each land; raid: the village under attack
 func light(kind: String, raid := false) -> void:
 	var s := env.sky.sky_material as ProceduralSkyMaterial
-	var L: Array = {
-		"meadow": [Color("3f7cc9"), Color("d6e4ee"), Color("ffeccb"), 1.2, Color(0.72, 0.81, 0.90), Vector3(-42, -38, 0), 0.5],
-		"autumn": [Color("4a7fc0"), Color("f0dcc0"), Color("ffdcaa"), 1.2, Color(0.86, 0.80, 0.72), Vector3(-34, -55, 0), 0.5],
-		"snow": [Color("4b79b8"), Color("dfe9f5"), Color("eaf2ff"), 0.92, Color(0.80, 0.87, 0.95), Vector3(-30, 40, 0), 0.42]}[kind]
+	var B: Dictionary = Biomes.of(kind)
+	var L: Array = B.sky
 	if raid: L = [Color("4a3355"), Color("e08a52"), Color("ff9a5c"), 1.15, Color(0.62, 0.40, 0.34), Vector3(-16, -60, 0), 0.42]
 	s.sky_top_color = L[0]
 	s.sky_horizon_color = L[1]
@@ -161,13 +165,19 @@ func light(kind: String, raid := false) -> void:
 	env.fog_light_color = L[4]
 	sun.rotation_degrees = L[5]
 	env.ambient_light_energy = L[6]
+	env.fog_depth_begin = B.fog[0]
+	env.fog_depth_end = B.fog[1]
+	s.sky_cover = _stars() if B.get("stars", false) else null
+	s.sun_angle_max = 20.0
 	env.tonemap_exposure = 0.86 if not phone else 1.02
 
 # ---------------------------------------------------------------- stages
 
 func unlocked(id: String) -> bool:
 	var n: String = Stages.STAGES[id].needs
-	return n == "" or n in save.cleared or unlock_all
+	if n == "" or unlock_all or save.get("all_open", false): return true
+	for q in n.split(" "): if q not in save.cleared: return false
+	return true
 
 func start(id: String) -> void:
 	leave()
@@ -179,24 +189,22 @@ func start(id: String) -> void:
 	land = Land.new()
 	field.add_child(land)
 	land.build(stage)
-	foe_hp = {"EASY": 1.0, "VILLAGE": 1.15, "TOUGH": 1.45}[stage.level]
-	foe_dmg = {"EASY": 0.8, "VILLAGE": 0.85, "TOUGH": 1.0}[stage.level]
-	max_swings = 4 if stage.level != "TOUGH" else 6
+	foe_hp = {"EASY": 1.0, "VILLAGE": 1.15, "EVEN": 1.25, "TOUGH": 1.45, "INCREDIBLE": 1.7, "IMPOSSIBLE": 1.95, "BEYOND": 2.2}[stage.level]
+	foe_dmg = {"EASY": 0.8, "VILLAGE": 0.85, "EVEN": 0.9, "TOUGH": 1.0, "INCREDIBLE": 1.1, "IMPOSSIBLE": 1.2, "BEYOND": 1.3}[stage.level]
+	max_swings = 4 if stage.level in ["EASY", "VILLAGE", "EVEN"] else 6
 	flora = Flora.new()
 	flora.biome = stage.biome
 	field.add_child(flora)
 	flora.dress()
-	if stage.biome != "snow":
+	var B: Dictionary = Biomes.of(stage.biome)
+	if B.has("grass"):
 		grass = Grass.new()
 		grass.land = land
 		field.add_child(grass)
-		if stage.biome == "autumn":
-			grass._mat.set_shader_parameter("root_col", Vector3(0.26, 0.25, 0.08))
-			grass._mat.set_shader_parameter("tip_col", Vector3(0.72, 0.56, 0.22))
-		else:
-			grass._mat.set_shader_parameter("root_col", Vector3(0.12, 0.26, 0.07))
-			grass._mat.set_shader_parameter("tip_col", Vector3(0.46, 0.62, 0.20))
-	else: _snowfall()
+		grass._mat.set_shader_parameter("root_col", B.grass[0])
+		grass._mat.set_shader_parameter("tip_col", B.grass[1])
+	hazard = Hazard.new()
+	field.add_child(hazard)
 	vfx = Vfx.new()
 	field.add_child(vfx)
 	vfx.setup(self)
@@ -228,6 +236,7 @@ func start(id: String) -> void:
 	if grass: grass.focus = hero
 	cam_yaw = 0.0
 	cam_at = hero.global_position
+	hazard.setup(self, stage.get("hazard", {}), stage.biome)
 	_scenery()
 	mode = "play"
 	hud.on_stage()
@@ -253,6 +262,7 @@ func leave() -> void:
 	crowd = null
 	village = null
 	vfx = null
+	hazard = null
 	hero = null
 	heroes.clear()
 	elites.clear()
@@ -267,42 +277,20 @@ func store() -> void:
 	var f := FileAccess.open(SAVE, FileAccess.WRITE)
 	if f: f.store_string(JSON.stringify(save))
 
-func _snowfall() -> void:
-	var p := CPUParticles3D.new()
-	p.name = "Snow"
-	p.amount = 160 if phone else 420
-	p.lifetime = 5.0
-	p.preprocess = 5.0
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(20, 1, 20)
-	p.direction = Vector3(0.4, -1, 0.1)
-	p.spread = 12.0
-	p.initial_velocity_min = 2.0
-	p.initial_velocity_max = 3.4
-	p.gravity = Vector3.ZERO
-	var q := QuadMesh.new()
-	q.size = Vector2(0.09, 0.09)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	m.albedo_texture = spark_texture()
-	q.material = m
-	p.mesh = q
-	field.add_child(p)
-
 ## banners on the posts, ruins behind the warlord's gate, boulders and brush broken off along the cliffs
 func _scenery() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(stage_id)
 	var kit: bool = not OS.has_feature("web")
+	_props(rng)
+	if Biomes.of(stage.biome).has("walls"): _city(rng)
 	var names: Array = ["rock_1", "rock_2", "rock_3", "rock_4", "rock_5"] if kit else ["rock"]
 	var by := {}
 	for i in 5200:
 		var x := rng.randf_range(-170, 170)
 		var z := rng.randf_range(-170, 170)
 		var d: float = land.outside(x, z)
-		if d < 0.6 or d > 5.0 or rng.randf() > 0.42: continue
+		if d < 0.6 or d > 5.0 or rng.randf() > 0.42 or land.B.has("walls") or not land.B.get("rocks", true) or land._shore(x, z) > 0.3: continue
 		var nm: String = names[rng.randi() % names.size()]
 		var sc := rng.randf_range(1.0, 2.6) * (1.5 if rng.randf() < 0.12 else 1.0)
 		if not by.has(nm): by[nm] = []
@@ -315,12 +303,129 @@ func _scenery() -> void:
 	for k in stage.areas:
 		var a: Dictionary = stage.areas[k]
 		if a.has("outpost"): _post(k, a)
-		if a.has("boss"):
+		if a.has("boss") and stage.biome in ["meadow", "snow"]:
 			var c: Node3D = (load("res://assets/ruin3/skycitadel.glb") as PackedScene).instantiate()
 			field.add_child(c)
 			c.scale = Vector3.ONE * 0.8
 			c.position = Vector3(a.p.x, float(a.y) + 4.0, a.p.y - 118.0)
 			for m: MeshInstance3D in c.find_children("*", "MeshInstance3D", true, false): m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+## each land's own scenery (WProps): on the open ground, along the cliffs, up on them, and giants on the horizon
+func _props(rng: RandomNumberGenerator) -> void:
+	if not ResourceLoader.exists(PROPS): return
+	var P: GDScript = load(PROPS)
+	var B: Dictionary = Biomes.of(stage.biome)
+	for q in B.props:
+		var want: int = int(q[1] * (0.55 if phone else 1.0))
+		var xs: Array = []
+		var used: Array = []
+		for tr in want * 40:
+			if xs.size() >= want: break
+			var x := rng.randf_range(-168, 168)
+			var z := rng.randf_range(-168, 168)
+			var d: float = land.outside(x, z)
+			var h: float = land.height(x, z)
+			var on_road: float = land._at(land.rs, x, z)
+			var fit := false
+			match q[2]:
+				"in": fit = d < -1.6 and d > -9.0 and (on_road < 0.25 or B.has("walls"))
+				"edge": fit = d > -1.8 and d < 1.0
+				"out": fit = d > 7.0 and d < 60.0 and land.slope(x, z) < 1.1 and land._shore(x, z) < 0.1
+				"low": fit = d < 6.0 and d > -5.0 and h < land.water_y + 1.6 and h > land.water_y - 0.5
+			if not fit: continue
+			if q[0] in ["reeds", "lily"] and absf(h - land.water_y) > (0.7 if q[0] == "reeds" else 0.45): continue
+			if q[0] == "lily" and h > land.water_y - 0.08: continue
+			var at := Vector2(x, z)
+			var near := false
+			for u in used: if at.distance_to(u) < 2.0 + float(q[4]) * 3.0: near = true
+			for g in land.gates: if at.distance_to(g.c) < 11.0: near = true
+			if at.distance_to(stage.areas[stage.start].p) < 8.0: near = true
+			if near: continue
+			used.append(at)
+			var sc: float = q[3] * rng.randf_range(0.82, 1.22)
+			var yaw := rng.randf() * TAU
+			if q[2] == "edge" and q[0] in ["banner_pole", "statue"]:      # face the street
+				yaw = atan2(land.outside(x - 1, z) - land.outside(x + 1, z), land.outside(x, z - 1) - land.outside(x, z + 1))
+			xs.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), Vector3(x, (land.water_y + 0.03) if q[0] == "lily" else h - 0.06, z)))
+			if float(q[4]) > 0.0 and d < 1.5: land.solids.append([at, float(q[4]) * sc])
+		if xs.is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = P.prop(q[0])
+		mm.instance_count = xs.size()
+		for i in xs.size(): mm.set_instance_transform(i, xs[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.name = "Prop_" + q[0]
+		mi.multimesh = mm
+		if phone or q[2] == "out": mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		field.add_child(mi)
+	land._ways()
+	for f in B.far:
+		var a := deg_to_rad(float(f[1]))
+		var x := sin(a) * float(f[2])
+		var z := -cos(a) * float(f[2])
+		var n: Node3D = P.landmark(f[0])
+		field.add_child(n)
+		n.position = Vector3(x, (maxf(land.water_y, 0.0) + (float(f[3]) if f[0] == "broken_moon" else 0.0)) if f[0] in ["fleet", "broken_moon", "drowned_towers"] else ( land.far_h.call(x, z) + float(f[3]) - 6.0), z)
+		n.rotation.y = -a
+		n.scale = Vector3.ONE * float(f[4])
+
+## a walled city: curtain walls and towers follow the edge of the streets, rooftops behind them
+func _city(rng: RandomNumberGenerator) -> void:
+	if ResourceLoader.exists(PROPS):
+		var P: GDScript = load(PROPS)
+		var hh := func(x: float, z: float) -> float: return land.height(x, z)
+		var tw: ArrayMesh = P.tower(15.0, 3.0, "castle")
+		var spots: Array = []
+		for l in land.rim(1.4):
+			field.add_child(P.wall(l, hh, "castle"))
+			for i in range(0, l.size() - 1, 13): spots.append(Transform3D(Basis(Vector3.UP, i), Vector3(l[i].x, land.height(l[i].x, l[i].y) - 1.0, l[i].y)))
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = tw
+		mm.instance_count = spots.size()
+		for i in spots.size(): mm.set_instance_transform(i, spots[i])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		field.add_child(mi)
+	var kit: Node3D = (load("res://assets/village/village_kit.glb") as PackedScene).instantiate()
+	var ms: Array = kit.find_children("*", "MeshInstance3D", true, false)
+	var by: Array = []
+	for m in ms: by.append([])
+	var used: Array = []
+	for tr in 3000:
+		if used.size() >= (70 if phone else 150): break
+		var at := Vector2(rng.randf_range(-175, 175), rng.randf_range(-175, 175))
+		var d: float = land.outside(at.x, at.y)
+		if d < 9.0 or d > 46.0: continue
+		var near := false
+		for u in used: if at.distance_to(u) < 11.0: near = true
+		if near: continue
+		used.append(at)
+		var i := rng.randi() % ms.size()
+		var k := rng.randf_range(66.0, 92.0)
+		by[i].append(Transform3D(Basis(Vector3.UP, rng.randi() % 4 * PI * 0.5 + rng.randf_range(-0.2, 0.2)).scaled(Vector3.ONE * k), Vector3(at.x, land.height(at.x, at.y) - (ms[i].mesh as Mesh).get_aabb().position.y * k - 0.4, at.y)))
+	for i in ms.size():
+		if by[i].is_empty(): continue
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = ms[i].mesh
+		mm.instance_count = by[i].size()
+		for j in by[i].size(): mm.set_instance_transform(j, by[i][j])
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		field.add_child(mi)
+	kit.free()
+
+func _stars() -> Texture2D:
+	var im := Image.create(2048, 1024, false, Image.FORMAT_RGB8)
+	var r := RandomNumberGenerator.new()
+	r.seed = 4
+	for i in 2600:
+		var v := pow(r.randf(), 3.0)
+		im.set_pixel(r.randi() % 2048, r.randi() % 620, Color(0.75, 0.82, 1.0) * (0.25 + 0.75 * v))
+	return ImageTexture.create_from_image(im)
 
 func _post(k: String, a: Dictionary) -> void:
 	var n := Node3D.new()
@@ -336,7 +441,7 @@ func _post(k: String, a: Dictionary) -> void:
 		var q: Vector3 = land.ground(n.position + o)
 		var b := MeshInstance3D.new()
 		b.mesh = _flag_mesh()
-		b.material_override = _flag_mat(Color("a3202c") if stage.biome != "snow" else Color("1f4f9e"))
+		b.material_override = _flag_mat(Biomes.of(stage.biome).flag)
 		b.name = "Flag"
 		n.add_child(b)
 		b.position = q - n.position
@@ -404,6 +509,8 @@ func _reach(ar: String) -> bool:
 func next_goal() -> void:
 	goal += 1
 	goal_kos = 0
+	goal_t = 0.0
+	goal_call = 0.0
 	if goal >= stage.goals.size():
 		win()
 		return
@@ -417,6 +524,7 @@ func next_goal() -> void:
 			field.add_child(e)
 			var bs: bool = g.type == "boss"
 			e.setup(self, ar, bs, g.get("boss", "CAPTAIN OF " + String(stage.areas[ar].name).to_upper()), float(g.hp) if bs else 620.0 * foe_hp)
+			e.style = g.get("style", "")
 			elites.append(e)
 	if g.type == "boss": song("boss")
 
@@ -424,6 +532,8 @@ func goal_left() -> String:
 	if goal < 0 or goal >= stage.goals.size(): return ""
 	var g: Dictionary = stage.goals[goal]
 	if g.type == "ko": return "%d / %d" % [mini(goal_kos, g.n), g.n]
+	if g.type == "hold": return "%d%%" % int(100.0 * goal_t / float(g.secs))
+	if g.type == "race": return "%ds" % ceili(maxf(0.0, float(g.secs) - goal_t))
 	var n := 0
 	for ar in g.at: if ar in taken: n += 1
 	return "%d / %d" % [n, g.at.size()] if g.type == "captains" else ""
@@ -461,6 +571,26 @@ func _check_goal(dt: float) -> void:
 	var g: Dictionary = stage.goals[goal]
 	var done := false
 	if g.type == "ko": done = goal_kos >= int(g.n)
+	elif g.type == "hold":
+		# stand inside while they keep coming
+		var a: Dictionary = stage.areas[g.at[0]]
+		var p := Vector2(hero.global_position.x, hero.global_position.z)
+		if p.distance_to(a.p) < float(a.r) + 2.0:
+			if goal_t == 0.0: hud.popup("HOLD THIS GROUND", Color("ffe28a"))
+			goal_t += dt
+			goal_call -= dt
+			if goal_call <= 0.0:
+				goal_call = 5.0
+				reinforce(g.at[0], 14)
+		done = goal_t >= float(g.secs)
+	elif g.type == "race":
+		goal_t += dt
+		var a: Dictionary = stage.areas[g.at[0]]
+		done = Vector2(hero.global_position.x, hero.global_position.z).distance_to(a.p) < float(a.r) * 0.6
+		if not done and goal_t >= float(g.secs):
+			goal_t = float(g.secs) * 0.5
+			hud.popup("TOO SLOW! KEEP MOVING!", Color("ff8a7a"))
+			hero.hurt(18.0, hero.global_position - hero.forward(), 6.0)
 	else:
 		done = true
 		for ar in g.at: if ar not in taken: done = false
@@ -479,6 +609,10 @@ func respawn_area(from: String) -> String:
 	for a in stage.areas:
 		if a == from or a in taken or not stage.areas[a].has("pop") or not _reach(a): continue
 		if crowd.count_in(a) < int(pop * float(stage.areas[a].pop)): opts.append(a)
+	# most of them head for where the fighting is; the rest turn up elsewhere in the zone
+	if goal >= 0 and goal < stage.goals.size() and randf() < 0.7:
+		for a in stage.goals[goal].at:
+			if a not in taken and stage.areas[a].has("pop") and _reach(a) and crowd.count_in(a) < int(pop * float(stage.areas[a].pop)): return a
 	if opts.is_empty(): return "" if from in taken or not stage.areas[from].has("pop") else from
 	return opts[randi() % opts.size()]
 
@@ -522,7 +656,7 @@ func on_elite_down(e: Node3D, by: Node3D) -> void:
 func _raise_flags(ar: String) -> void:
 	var n := field.get_node_or_null("Post_" + ar)
 	if n == null: return
-	for c in n.get_children(): if c.name.begins_with("Flag") or c is MeshInstance3D and c.mesh == _flag: c.material_override = _flag_mat(Color("2f6fd0") if stage.biome != "snow" else Color("e0a832"))
+	for c in n.get_children(): if c.name.begins_with("Flag") or c is MeshInstance3D and c.mesh == _flag: c.material_override = _flag_mat(Color("2f6fd0") if stage.biome not in ["snow", "moon"] else Color("e0a832"))
 	vfx.pillar(n.position, 2.6, 40.0, Color("8fd8ff"), 1.6)
 
 func win() -> void:
@@ -939,6 +1073,8 @@ func _process(delta: float) -> void:
 		for e in elites.duplicate(): if is_instance_valid(e): e.tick(dt)
 		for e in field.get_children(): if e is Node3D and e.get_script() == Elite and e not in elites: e.tick(dt)
 		crowd.tick(dt)
+		hazard.tick(dt)
+		if land == null: return
 		vfx.tick(dt)
 		_drones(dt)
 		if village: village.tick(dt)
@@ -946,8 +1082,6 @@ func _process(delta: float) -> void:
 			_check_goal(dt)
 			if land and hero: _trail(dt)
 	_camera(delta)
-	var s := field.get_node_or_null("Snow") if field else null
-	if s: s.global_position = camera.global_position + Vector3(0, 7, 0)
 
 func _camera(dt: float) -> void:
 	if hero == null: return

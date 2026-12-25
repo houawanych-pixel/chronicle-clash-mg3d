@@ -120,7 +120,7 @@ func _face(dir: Vector3, dt: float, rate: float) -> void:
 	if dir.length() > 0.05: yaw = lerp_angle(yaw, atan2(-dir.x, -dir.z), 1.0 - exp(-rate * dt))
 
 func _move(dt: float, stick: Vector3) -> void:
-	var top: float = float(d.speed) * (1.55 if sprint else 1.0) * (1.15 if rage_t > 0.0 else 1.0) * (0.62 if calm and not sprint else 1.0)
+	var top: float = float(d.speed) * (1.55 if sprint else 1.0) * (1.15 if rage_t > 0.0 else 1.0) * (0.62 if calm and not sprint else 1.0) * (0.8 if game.land.wet(global_position) > 0.3 else 1.0)
 	if stick.length() < 0.1: sprint = false
 	# snappy: full speed in a tenth of a second, stops as fast, turns on the spot
 	vel = vel.move_toward(stick * top, (95.0 if stick.length() > 0.1 else 80.0) * dt)
@@ -360,7 +360,7 @@ func _animate(dt: float) -> void:
 		f = maxf(f, 0.22 + 0.1 * sin(anim_t * 14.0))
 		if flash < 0.2: c = Color(1.0, 0.6, 0.15)
 	rig.set_flash(f * 0.5, c)
-	if not mine(): rig.visible = game.camera.global_position.distance_to(global_position + Vector3.UP) > 2.1 and not (game.cine.has("who") and global_position.distance_to(game.hero.global_position) < 5.0)
+	if not mine(): rig.visible = game.camera.global_position.distance_to(global_position + Vector3.UP) > 4.2 and not (game.cine.has("who") and global_position.distance_to(game.hero.global_position) < 5.0)
 	else: rig.visible = true
 
 func _low_foot() -> float:

@@ -54,7 +54,7 @@ func setup(g: Node3D, n: int, tint: Color) -> void:
 	mat.set_shader_parameter("pos_tex", pt)
 	mat.set_shader_parameter("nor_tex", nt)
 	mat.set_shader_parameter("vn", float(pt.get_width()))
-	mat.set_shader_parameter("skin", load("res://assets/warriors/skins/knight_frost.jpg" if game.stage.biome == "snow" else "res://assets/characters/knight_lite_Color_1b327262-dbe7-4be6-b59c-75714ce2f07f.jpg"))
+	mat.set_shader_parameter("skin", load("res://assets/warriors/skins/%s.jpg" % game.Biomes.of(game.stage.biome).skin if game.Biomes.of(game.stage.biome).skin != "" else "res://assets/characters/knight_lite_Color_1b327262-dbe7-4be6-b59c-75714ce2f07f.jpg"))
 	mat.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	mm = MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D

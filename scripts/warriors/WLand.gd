@@ -296,7 +296,7 @@ func _paint() -> void:
 		vec3 stone = base * (0.82 + 0.34 * shade) * (0.75 + 0.5 * r3.g);
 		col = mix(stone, stone * 0.45, mortar);
 	}
-	ALBEDO = mix(col * light, ice, snow);""").replace("col, 1.35) * vec3(1.04, 1.0, 0.86)", "col, 1.08) * vec3(1.0, 1.0, 0.92)")
+	ALBEDO = mix(col * light, ice, snow);""").replace("(1.0 - smoothstep(0.8, 0.98, slope))", "(1.0 - smoothstep(0.40, 1.15, slope + (r3.g - 0.4) * 0.9))").replace("col, 1.35) * vec3(1.04, 1.0, 0.86)", "col, 1.08) * vec3(1.0, 1.0, 0.92)")
 	mat = ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("layers", Wild.ground_layers())
@@ -390,6 +390,7 @@ func _liquid(m: Mesh, at: Vector3, kind: String) -> void:
 		mt.set_shader_parameter("depth_map", _depth_map())
 		mt.set_shader_parameter("size", SIZE)
 		mt.set_shader_parameter("level", at.y)
+		mt.set_shader_parameter("foamy", {"swamp": 0.08, "moonwater": 0.6}.get(kind, 1.0))
 	var mi := MeshInstance3D.new()
 	mi.mesh = m
 	mi.material_override = mt
@@ -408,7 +409,7 @@ func _depth_map() -> ImageTexture:
 
 const WATER := """shader_type spatial;
 render_mode cull_disabled, depth_draw_opaque, specular_schlick_ggx;
-uniform vec3 deep; uniform vec3 shine; uniform float body = 0.8; uniform float size = 380.0; uniform float level = 2.0;
+uniform vec3 deep; uniform vec3 shine; uniform float body = 0.8; uniform float size = 380.0; uniform float level = 2.0; uniform float foamy = 1.0;
 uniform sampler2D depth_map : filter_linear, repeat_disable;
 varying vec3 wp;
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -429,9 +430,9 @@ void fragment() {
 	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
 	float foam = smoothstep(0.55, 0.0, d + sin(t * 1.4 + n2(p * 0.2) * 7.0) * 0.16) * smoothstep(0.42, 0.72, n2(p * 1.9 + t * 0.25) + 0.25 * (1.0 - d));
 	float glint = smoothstep(1.18, 1.3, a) * near;
-	ALBEDO = mix(mix(shine, deep, smoothstep(0.1, 3.5, d)), shine * 1.25, fr * 0.65) + (foam * 0.65 + glint * 0.22);
-	ROUGHNESS = 0.42; SPECULAR = 0.22;
-	ALPHA = clamp(mix(0.30, body, smoothstep(0.0, 1.6, d)) + foam * 0.5 + fr * 0.25, 0.0, 0.97);
+	ALBEDO = mix(mix(shine, deep, smoothstep(0.1, 3.5, d)), shine * 1.25, fr * 0.65) + (foam * 0.65 + glint * 0.22) * foamy;
+	ROUGHNESS = 0.42; SPECULAR = 0.22 * foamy;
+	ALPHA = clamp(mix(0.30, body, smoothstep(0.0, 1.6, d)) + foam * 0.5 * foamy + fr * 0.25, 0.0, 0.97);
 }
 """
 const LAVA := """shader_type spatial;

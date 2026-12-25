@@ -37,6 +37,8 @@ uniform vec2 wind = vec2(0.8, 0.6);
 uniform sampler2D leaf_tex : source_color, filter_linear_mipmap, repeat_disable;
 varying float leafy;
 varying float card;
+uniform vec3 land_leaf = vec3(1.0);
+uniform float land_gray = 0.0;
 varying vec3 tint;
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -55,6 +57,7 @@ void vertex() {
 void fragment() {
 	vec4 t = card > 0.5 ? texture(leaf_tex, UV2) : vec4(1.0);
 	vec3 c = COLOR.rgb * t.rgb * mix(vec3(1.0), tint, leafy);
+	c = mix(c, dot(c, vec3(0.3, 0.59, 0.11)) * land_leaf, land_gray * max(leafy, card));
 	ALBEDO = c;
 	BACKLIGHT = c * 0.45 * leafy;
 	ROUGHNESS = 0.9;
@@ -75,6 +78,7 @@ uniform float leaf = 0.0;
 uniform float sway = 1.0;
 uniform float rim = 0.35;
 uniform vec3 leaf_mul = vec3(0.42, 0.56, 0.4);   // the kit's leaves are lime: deeper Breath of the Wild green
+uniform float leaf_gray = 0.0;   // 1 = forget the kit's own leaf colour, so a land can have teal or violet woods
 varying vec3 tint;
 void vertex() {
 	vec3 o = MODEL_MATRIX[3].xyz;
@@ -93,6 +97,7 @@ void vertex() {
 }
 void fragment() {
 	vec4 t = texture(tex, UV);
+	t.rgb = mix(t.rgb, vec3(dot(t.rgb, vec3(0.3, 0.59, 0.11))), leaf_gray * leaf);
 	vec3 c = t.rgb * mix(vec3(1.0), tint, max(leaf, 0.35)) * mix(vec3(1.0), leaf_mul, leaf);
 	ALBEDO = c;
 	BACKLIGHT = c * 0.3 * leaf;

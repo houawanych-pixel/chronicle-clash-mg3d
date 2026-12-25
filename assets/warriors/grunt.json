@@ -1,0 +1,1 @@
+{"clips":{"attack":{"len":1.06666666666667,"loop":false,"n":17,"start":39},"die":{"len":1.6,"loop":false,"n":25,"start":75},"fly":{"len":0.8,"loop":false,"n":13,"start":62},"hit":{"len":0.333333333333333,"loop":false,"n":6,"start":56},"idle":{"len":1.66666666666667,"loop":true,"n":25,"start":0},"run":{"len":0.933333333333333,"loop":true,"n":14,"start":25}},"fps":15,"frames":100}

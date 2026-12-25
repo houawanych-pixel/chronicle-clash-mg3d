@@ -128,6 +128,19 @@ func count_in(ar: String) -> int:
 	for i in cap: if st[i] != FREE and st[i] != DIE and st[i] != FLY and area[i] == ar: n += 1
 	return n
 
+## make room for n newcomers: those standing idle farthest from you leave
+func make_room(n: int) -> void:
+	var free := 0
+	var far: Array = []
+	var me: Vector3 = game.hero.global_position
+	for i in cap:
+		if st[i] == FREE: free += 1
+		elif st[i] <= CHASE and pos[i].distance_squared_to(me) > 1200.0: far.append([pos[i].distance_squared_to(me), i])
+	far.sort_custom(func(a, b): return a[0] > b[0])
+	for q in far.slice(0, maxi(0, n - free)):
+		st[q[1]] = FREE
+		n_alive -= 1
+
 func set_state(i: int, s: int) -> void:
 	st[i] = s
 	t[i] = 0.0
@@ -151,6 +164,8 @@ func tick(full_dt: float) -> void:
 			if pos[i].distance_squared_to(me) > 676.0:
 				if (frame + i) & 3: continue
 				dt *= 4.0
+		# one who chased you out of his own ground now belongs to where he stands, so his old post is filled again
+		if s == IDLE and (frame + i) % 128 == 0: area[i] = land.area_at(pos[i])
 		t[i] += dt
 		flash[i] = maxf(0.0, flash[i] - dt * 5.0)
 		var p := pos[i]

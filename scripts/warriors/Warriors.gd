@@ -631,7 +631,16 @@ func _check_goal(dt: float) -> void:
 		return
 	var g: Dictionary = stage.goals[goal]
 	var done := false
-	if g.type == "ko": done = goal_kos >= int(g.n)
+	if g.type == "ko":
+		done = goal_kos >= int(g.n)
+		# nobody left to fight where the mission sends you: more come
+		var here: bool = land.area_at(hero.global_position) in g.at
+		if goal_kos != quiet_kos: goal_call = 0.0
+		quiet_kos = goal_kos
+		if here: goal_call += dt * (3.0 if crowd.nearest(hero.global_position, 24.0) == Vector3.INF else 1.0)
+		if goal_call > 8.0:
+			goal_call = 0.0
+			reinforce(land.area_at(hero.global_position), 18)
 	elif g.type == "hold":
 		# stand inside while they keep coming
 		var a: Dictionary = stage.areas[g.at[0]]
@@ -716,8 +725,11 @@ func respawn_area(from: String) -> String:
 	if opts.is_empty(): return "" if from in taken or not stage.areas[from].has("pop") else from
 	return opts[randi() % opts.size()]
 
+var quiet_kos := 0
 func reinforce(ar: String, n: int) -> void:
-	crowd.fill(ar, n if not phone else n * 2 / 3)
+	if phone: n = n * 2 / 3
+	crowd.make_room(n)
+	crowd.fill(ar, n)
 
 func on_ko(n: int, by: Node3D) -> void:
 	total_kos += n
@@ -1169,7 +1181,7 @@ func fit_picture() -> void:
 		return
 	v.scaling_3d_scale = clampf(TALL[level] / maxf(v.get_visible_rect().size.y * v.get_screen_transform().get_scale().y, 1.0), 0.2, 1.0)
 	see_far = [55.0, 70.0, 90.0, 100.0, 110.0][level]
-	if grass: grass.visible = level > 0
+
 
 func _govern(real: float) -> void:
 	if real > 0.6 or mode != "play":      # a tab coming back, a menu: not a slow phone

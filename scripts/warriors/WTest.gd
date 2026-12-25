@@ -1,0 +1,234 @@
+extends Node
+## Plays the game by itself: `-- --warriors-test=highmere --shots=/dir`. Walks to each goal, fights with every button,
+## swaps fighters, and reports. Prints "WARRIORS RESULT n/m PASS".
+var game: Node3D
+var shots := ""
+var ids: Array = []
+var mv := Vector2.ZERO
+var t := 0.0
+var btn := 0.0
+var ok := 0
+var all := 0
+var shot_t := 3.0
+var n := 0
+var limit := 420.0
+var frames := 0
+var worst := 0.0
+
+func _ready() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--shots="): shots = a.trim_prefix("--shots=")
+		if a.begins_with("--warriors-test="): ids = Array(a.trim_prefix("--warriors-test=").split(","))
+		if a.begins_with("--limit="): limit = float(a.trim_prefix("--limit="))
+	if ids.is_empty(): ids = ["highmere", "bramblehaven", "icevein"]
+	run.call_deferred()
+
+func stick() -> Vector2: return mv
+func check(s: String, v: bool, info := "") -> void:
+	all += 1
+	if v: ok += 1
+	print("WARRIORS ", "PASS " if v else "FAIL ", s, "  ", info)
+
+func shot(s: String) -> void:
+	if shots == "": return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png("%s/%s.png" % [shots, s])
+
+func run() -> void:
+	await get_tree().create_timer(1.0).timeout
+	await shot("w_map")
+	game.save.cleared = []
+	check("later stages start locked", not game.unlocked("icevein") and not game.unlocked("bramblehaven"))
+	if ids[0] == "look":
+		await looks()
+		get_tree().quit()
+		return
+	for id in ids: await play(id)
+	print("WARRIORS RESULT %d/%d PASS" % [ok, all])
+	get_tree().quit()
+
+func play(id: String) -> void:
+	var t0 := Time.get_ticks_msec()
+	game.start(id)
+	print("WARRIORS load ", id, " ms=", Time.get_ticks_msec() - t0)
+	await get_tree().create_timer(1.6).timeout
+	await shot(id + "_start")
+	if game.village:
+		check("village is calm: no soldiers", game.crowd.n_alive == 0, str(game.village.folk.size()) + " people")
+		await shot(id + "_calm")
+		var smith: Node3D = game.village.folk[1]
+		game.hero.global_position = game.land.ground(smith.global_position + Vector3(0, 0, 2.4))
+		await get_tree().create_timer(0.6).timeout
+		game.save.coins = 900
+		game.village.use()
+		await get_tree().create_timer(0.5).timeout
+		check("talking to the smith opens his shop", game.mode == "talk" and game.hud.shop != "")
+		var before: int = game.save.up_atk
+		game.hud.act("buy_atk")
+		check("buying an upgrade works", game.save.up_atk == before + 1 and game.save.coins < 900)
+		await shot(id + "_shop")
+		game.hud.act("talk_close")
+		for f in game.village.folk.size():      # nobody is standing in a wall
+			var p: Vector3 = game.village.folk[f].global_position
+			if game.land.keep(p, p, 0.3).distance_to(p) > 0.6: print("WARRIORS note stuck villager ", game.village.folk[f].def.name)
+		game.hero.global_position = game.land.area_pos("square") + Vector3(5, 0, 4)
+		game.village.start_raid()
+		await get_tree().create_timer(1.0).timeout
+		check("the raid fills the streets", game.crowd.n_alive > 20, str(game.crowd.n_alive))
+	var g0 := -1
+	var start_t: float = game.stage_t
+	var seen := {}
+	var last := Vector3.ZERO
+	var stuck := 0.0
+	var respawned := false
+	while game.stage_t - start_t < limit and game.mode == "play" and not (game.village and not game.village.raid):
+		await get_tree().process_frame
+		var dt: float = minf(get_process_delta_time(), 0.05)
+		frames += 1
+		if game.goal != g0:
+			g0 = game.goal
+			print("WARRIORS goal ", g0, " at ", snappedf(game.stage_t, 0.1), "s kos=", game.total_kos)
+		drive(dt)
+		if game.hero.global_position.distance_to(last) < 0.02 and mv.length() > 0.5 and game.hero.state == "move":
+			stuck += dt
+			if stuck > 5.0 and stuck < 5.05: print("WARRIORS note stuck at ", h_pos(), " goal ", game.goal, " trail ", game.trail.size())
+		last = game.hero.global_position
+		shot_t -= dt
+		if shot_t <= 0.0:
+			shot_t = 9.0
+			n += 1
+			await shot("%s_%02d" % [id, n])
+	check(id + " can be finished", game.mode == "win" or (game.village != null and not game.village.raid), "%.0fs, %d K.O., goal %d, mode %s" % [game.stage_t - start_t, game.total_kos, game.goal, game.mode])
+	check(id + " never stuck for long", stuck < 8.0, str(snappedf(stuck, 0.1)))
+	for h in game.heroes: print("WARRIORS   ", h.d.name, " kos=", h.kos, " hp=", int(h.hp))
+	mv = Vector2.ZERO
+	await get_tree().create_timer(1.5).timeout
+	await shot(id + "_end")
+	if game.village:
+		check("calm comes back", game.hero.calm)
+	else: check("the next stage opens", game.stage_id in game.save.cleared)
+
+func drive(dt: float) -> void:
+	t += dt
+	btn -= dt
+	var h: Node3D = game.hero
+	if h == null: return
+	var foe: Vector3 = game.pick_target(h.global_position, h.forward(), 5.0 if float(h.d.range) < 5.0 else 9.0, false)
+	mv = Vector2.ZERO
+	if foe == Vector3.INF or game.goal_wait > 0.0:
+		if game.trail.size() > 1:
+			var on: Vector2 = game.trail[mini(3, game.trail.size() - 1)]
+			var w := Vector3(on.x, 0, on.y) - h.global_position
+			w.y = 0.0
+			w = w.normalized().rotated(Vector3.UP, -game.cam_yaw)
+			mv = Vector2(w.x, w.z)
+	if btn > 0.0: return
+	btn = 0.12
+	for e in game.elites:
+		if e.alive() and e.state == "wind" and e.t > 0.55 and e.global_position.distance_to(h.global_position) < 8.0 and randf() < 0.5:
+			h.press("dodge")
+			return
+	if foe == Vector3.INF:
+		if game.pick_target(h.global_position, h.forward(), 11.0, false) != Vector3.INF and game.runes.blast <= 0.0: game.rune("blast")
+		return
+	if h.hp < h.max_hp * 0.35: game.potion()
+	var r := randf()
+	if h.gauge >= 100.0: h.press("special")
+	elif game.broken_near(): h.press("strong")
+	elif r < 0.04: h.press("skill")
+	elif r < 0.05: game.rune(["blast", "frost", "time"][randi() % 3])
+	elif r < 0.0515: game.swap(randi() % game.heroes.size())
+	elif h.combo > 1 and r < 0.25: h.press("strong")
+	else: h.press("attack")
+
+func h_pos() -> Vector3: return game.hero.global_position
+
+func hold(sec: float) -> void:
+	var e: float = game.clock + sec
+	while game.clock < e: await get_tree().process_frame
+
+## pictures of the moments worth checking
+func looks() -> void:
+	game.unlock_all = true
+	game.save.party = ["lance", "elyza", "blonde", "gunner"]
+	game.save.potions = 3
+	game.hud.pick = "icevein"
+	await hold(2.5)
+	await shot("a_map")
+	game.hud.act("go")
+	await hold(0.3)
+	await shot("a_team")
+	if ids.size() == 1: await fight_looks()
+	if "snow" in ids: await snow_looks()
+	if "snow" in ids: return
+	game.start("bramblehaven")
+	await hold(3.5)
+	await shot("d_gate")
+	for k in [["square", Vector3(0, 0, 14), 0.0], ["market", Vector3(-6, 0, 8), -0.7], ["shrine", Vector3(0, 0, 16), 0.0], ["mill", Vector3(10, 0, 6), 1.2]]:
+		game.hero.global_position = game.land.ground(game.land.area_pos(k[0]) + k[1])
+		game.cam_yaw = k[2]
+		await hold(1.6)
+		await shot("d_" + k[0])
+	game.hero.global_position = game.land.area_pos("square") + Vector3(0, 0, 12)
+	game.cam_yaw = 0.0
+	game.village.start_raid()
+	await hold(3.6)
+	await shot("d_raid")
+	await snow_looks()
+	print("WARRIORS looks done")
+
+## the fighters, one by one, and the warlord
+func fight_looks() -> void:
+	game.start("highmere")
+	await hold(3.0)
+	var at: Vector3 = game.land.area_pos("meadow")
+	for i in game.heroes.size(): game.heroes[i].global_position = game.land.ground(at + Vector3(i * 9 - 12, 0, 6))
+	game.hero.global_position = at
+	await hold(1.0)
+	for i in 4:
+		game.swap(i)
+		game.crowd.clear()
+		var h: Node3D = game.hero
+		h.global_position = at
+		h.max_hp = 9999.0
+		h.hp = 9999.0
+		game.cam_yaw = h.yaw + 0.5
+		for j in 26:
+			var q: int = game.crowd.spawn(at + h.forward() * randf_range(2, 9) + Vector3(randf_range(-6, 6), 0, randf_range(-3, 3)), "meadow")
+			if q >= 0: game.crowd.set_state(q, 1)
+		await hold(0.6)
+		h.combo = 3
+		h.press("strong")
+		await hold(0.34 if h.key != "blonde" else 0.5)
+		await shot("b_%s_strong" % h.key)
+		await hold(0.8)
+		h.gauge = 100.0
+		h.press("special")
+		await hold(0.6)
+		await shot("b_%s_cine" % h.key)
+		await hold(0.95)
+		await shot("b_%s_ultra" % h.key)
+		await hold(1.6)
+	game.goal = 2
+	game.land.open_gates(1)
+	game.land.open_gates(2)
+	game.next_goal()
+	game.hero.global_position = game.land.area_pos("keep") + Vector3(0, 0, 12)
+	game.cam_yaw = 0.0
+	await hold(3.0)
+	await shot("c_boss")
+	for e in game.elites: e.open(3.0)
+	await hold(0.4)
+	await shot("c_boss_open")
+	game.mode = "pause"
+	await hold(0.2)
+	await shot("c_pause")
+
+func snow_looks() -> void:
+	game.start("icevein")
+	await hold(3.5)
+	await shot("e_start")
+	game.hero.global_position = game.land.area_pos("lake") + Vector3(0, 0, 14)
+	game.cam_yaw = 0.6
+	await hold(2.5)
+	await shot("e_lake")

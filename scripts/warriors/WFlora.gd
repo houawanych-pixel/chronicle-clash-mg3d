@@ -27,7 +27,7 @@ func _grow(k: Vector2i) -> Node3D:
 ## the kit's models are shared, so each stage sets their colours as it starts
 func dress() -> void:
 	var leaf: Vector3 = preload("res://scripts/warriors/WBiomes.gd").of(biome).leaf
-	var gray: float = {"meadow": 0.55, "autumn": 0.0, "coast": 0.7, "peaks": 0.8, "swamp": 0.85}.get(biome, 1.0)
+	var gray: float = {"meadow": 0.55, "autumn": 0.0, "coast": 0.7, "peaks": 0.8, "swamp": 0.85, "gold": 0.6, "jungle": 0.75}.get(biome, 1.0)
 	if _mat is ShaderMaterial:
 		_mat.set_shader_parameter("land_leaf", leaf * (1.9 if biome != "snow" else 2.6))
 		_mat.set_shader_parameter("land_gray", 0.0 if biome == "meadow" else maxf(gray, 0.85))

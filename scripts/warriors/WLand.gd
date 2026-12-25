@@ -120,6 +120,7 @@ func _hill(x: float, z: float, d: float, lvl: float) -> float:
 
 ## 0 = land side, 1 = open sea side
 func _shore(x: float, z: float) -> float:
+	if B.has("isle"): return 1.0
 	if not stage.has("shore"): return 0.0
 	return clampf((Vector2(x, z).dot(stage.shore[0]) - float(stage.shore[1])) / 16.0, 0.0, 1.0)
 
@@ -261,7 +262,7 @@ func _paint() -> void:
 			var c := low.lerp(hi, clampf(bump.get_noise_2d(x * 0.6, z * 0.6) + 0.5, 0.0, 1.0))
 			if water_y > -900.0:     # beaches, mud
 				var sandy := 1.0 - smoothstep(0.3, 2.0 if B.liquid[0] != "swamp" else 0.6, hs[k] - water_y)
-				c = c.lerp({"water": Color(0.80, 0.70, 0.48), "swamp": Color(0.20, 0.17, 0.10), "moonwater": Color(0.52, 0.52, 0.72)}[B.liquid[0]], sandy)
+				c = c.lerp({"water": Color(0.80, 0.70, 0.48), "swamp": Color(0.20, 0.17, 0.10), "moonwater": Color(0.52, 0.52, 0.72) if not B.has("ceiling") else Color(0.16, 0.26, 0.32)}.get(B.liquid[0], c), sandy)
 			if ds[k] > 6.0: c = c.darkened(0.14)
 			im.set_pixel(i, j, c)
 			rd.set_pixel(i, j, Color(rs[k] * float(B.get("road", 1.0)), 0, 0))
@@ -274,7 +275,7 @@ func _paint() -> void:
 			m = (m * 0.35).lerp(m * 1.25, inside)
 			var edge := 1.0 - smoothstep(0.0, 2.2, absf(ds[k]))
 			m = m.lerp(Color(0.95, 0.82, 0.5), edge * 0.7)
-			if hs[k] < water_y: m = m.lerp({"water": Color(0.2, 0.6, 0.8), "swamp": Color(0.25, 0.32, 0.16), "moonwater": Color(0.35, 0.4, 0.85)}[B.liquid[0]], 0.7)
+			if hs[k] < water_y: m = m.lerp({"water": Color(0.2, 0.6, 0.8), "swamp": Color(0.25, 0.32, 0.16), "moonwater": Color(0.35, 0.4, 0.85)}.get(B.liquid[0], Color(0.8, 0.86, 0.95)), 0.7)
 			m.a = 0.95 - smoothstep(14.0, 40.0, ds[k]) * 0.95
 			mp.set_pixel(i, j, m)
 	map_tex = ImageTexture.create_from_image(mp)
@@ -366,8 +367,11 @@ func _mesh_far() -> void:
 func _liquids() -> void:
 	if B.has("liquid") and B.liquid[0] != "lava":
 		var pm := PlaneMesh.new()
-		pm.size = Vector2(FAR * 2.0, FAR * 2.0) if stage.has("shore") else Vector2(SIZE, SIZE)
-		_liquid(pm, Vector3(0, B.liquid[1], 0), B.liquid[0])
+		pm.size = Vector2(FAR * 2.0, FAR * 2.0) if stage.has("shore") or B.has("isle") else Vector2(SIZE, SIZE)
+		if B.liquid[0] == "cloud":
+			pm.subdivide_width = 110
+			pm.subdivide_depth = 110
+		_sea = _liquid(pm, Vector3(0, B.liquid[1], 0), B.liquid[0])
 	for q in stage.get("pools", []):
 		var c: Vector2 = q[0]
 		var lvl: float = 0.0
@@ -377,12 +381,33 @@ func _liquids() -> void:
 		_liquid(pm, Vector3(c.x, lvl - float(q[2]) * 0.42, c.y), q[3])
 		if q[3] == "lava": solids.append([c, float(q[1]) * 1.02])
 
-func _liquid(m: Mesh, at: Vector3, kind: String) -> void:
+## the sea comes in and goes out: [low, high, seconds for the whole turn]
+var _sea: MeshInstance3D
+var tide_t := 0.0
+var tide_up := false
+func tide(dt: float, game: Node3D) -> void:
+	if not stage.has("tide") or _sea == null: return
+	var q: Array = stage.tide
+	tide_t += dt
+	var s := sin(TAU * tide_t / float(q[2]) - PI * 0.5)
+	var up := cos(TAU * tide_t / float(q[2]) - PI * 0.5) > 0.0
+	if up != tide_up:
+		tide_up = up
+		if game.goal >= 0 and game.mode == "play": game.hud.popup("THE TIDE IS COMING IN" if up else "THE TIDE IS GOING OUT", Color("8fe9ff"))
+	water_y = lerpf(q[0], q[1], smoothstep(-0.85, 0.85, s))
+	_sea.position.y = water_y
+	(_sea.material_override as ShaderMaterial).set_shader_parameter("level", water_y)
+
+func _liquid(m: Mesh, at: Vector3, kind: String) -> MeshInstance3D:
 	var sh := Shader.new()
-	sh.code = LAVA if kind == "lava" else WATER
+	sh.code = {"lava": LAVA, "cloud": CLOUD}.get(kind, WATER)
 	var mt := ShaderMaterial.new()
 	mt.shader = sh
-	if kind != "lava":
+	if kind == "cloud":
+		mt.set_shader_parameter("depth_map", _depth_map())
+		mt.set_shader_parameter("size", SIZE)
+		mt.set_shader_parameter("level", at.y)
+	elif kind != "lava":
 		var c: Array = {"water": [Vector3(0.02, 0.30, 0.42), Vector3(0.16, 0.66, 0.70), 0.78], "swamp": [Vector3(0.07, 0.10, 0.05), Vector3(0.24, 0.30, 0.15), 0.72], "moonwater": [Vector3(0.05, 0.07, 0.28), Vector3(0.40, 0.46, 0.95), 0.80]}[kind]
 		mt.set_shader_parameter("deep", c[0])
 		mt.set_shader_parameter("shine", c[1])
@@ -397,6 +422,7 @@ func _liquid(m: Mesh, at: Vector3, kind: String) -> void:
 	mi.position = at
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+	return mi
 
 var _dm: ImageTexture
 func _depth_map() -> ImageTexture:
@@ -433,6 +459,31 @@ void fragment() {
 	ALBEDO = mix(mix(shine, deep, smoothstep(0.1, 3.5, d)), shine * 1.25, fr * 0.65) + (foam * 0.65 + glint * 0.22) * foamy;
 	ROUGHNESS = 0.42; SPECULAR = 0.22 * foamy;
 	ALPHA = clamp(mix(0.30, body, smoothstep(0.0, 1.6, d)) + foam * 0.5 * foamy + fr * 0.25, 0.0, 0.97);
+}
+"""
+const CLOUD := """shader_type spatial;
+render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
+uniform float size = 380.0; uniform float level = 11.0;
+uniform sampler2D depth_map : filter_linear, repeat_disable;
+varying vec3 wp;
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	vec4 h = fract(sin(vec4(dot(i, vec2(127.1, 311.7)), dot(i + vec2(1, 0), vec2(127.1, 311.7)), dot(i + vec2(0, 1), vec2(127.1, 311.7)), dot(i + vec2(1, 1), vec2(127.1, 311.7)))) * 43758.5);
+	return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y); }
+float puff(vec2 p) { return n2(p * 0.010 + TIME * 0.006) * 0.55 + n2(p * 0.027 - TIME * 0.009) * 0.28 + n2(p * 0.075 + TIME * 0.012) * 0.17; }
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; VERTEX.y += (puff(wp.xz) - 0.5) * 26.0; }
+void fragment() {
+	vec2 p = wp.xz;
+	float a = puff(p);
+	vec3 wn = normalize(vec3((a - puff(p + vec2(6.0, 0.0))) * 5.0, 1.0, (a - puff(p + vec2(0.0, 6.0))) * 5.0));
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
+	vec3 c = mix(vec3(0.60, 0.68, 0.86), vec3(1.0, 0.98, 0.95), smoothstep(0.28, 0.66, a));
+	ALBEDO = c * 0.92;
+	EMISSION = c * 0.16;
+	vec2 uv = p / size + 0.5;
+	float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+	float d = mix(20.0, level + (a - 0.5) * 26.0 - texture(depth_map, uv).r, inside);
+	ALPHA = clamp(smoothstep(0.0, 9.0, d), 0.0, 1.0);
+	ROUGHNESS = 1.0;
 }
 """
 const LAVA := """shader_type spatial;

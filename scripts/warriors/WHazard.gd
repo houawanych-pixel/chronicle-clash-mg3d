@@ -6,6 +6,8 @@ var h := {}
 var kind := ""
 var t := 6.0
 var live: Array = []         # [seconds left, position, radius, damage, look, decal]
+var flash := 0.0
+var lit_base := 1.0
 var storm := 0.0
 var storm_in := 0.0
 var air: CPUParticles3D
@@ -22,6 +24,7 @@ func setup(g: Node3D, d: Dictionary, biome: String) -> void:
 	storm_in = float(d.get("every", 30.0)) * 0.8
 	base_fog = Vector2(g.env.fog_depth_begin, g.env.fog_depth_end)
 	base_col = g.env.fog_light_color
+	lit_base = g.sun.light_energy
 	disc.size = Vector2(2, 2)
 	disc.subdivide_width = 8
 	disc.subdivide_depth = 8
@@ -33,9 +36,22 @@ func setup(g: Node3D, d: Dictionary, biome: String) -> void:
 		"swamp": air = _weather(110, Color(0.85, 1.0, 0.45, 0.7), 0.09, Vector3(0.3, 0.1, 0.1), 0.6)
 		"moon": air = _weather(170, Color(0.78, 0.72, 1.0, 0.85), 0.10, Vector3(0.1, 0.5, 0.2), 0.7)
 		"peaks": air = _weather(170, Color(1, 1, 1, 0.7), 0.07, Vector3(1, -0.4, 0.2), 5.0)
+		"blossom": air = _weather(260, Color(1.0, 0.72, 0.82, 0.95), 0.13, Vector3(1.0, -0.5, 0.3), 2.4)
+		"gold": air = _weather(120, Color(1.0, 0.86, 0.5, 0.8), 0.07, Vector3(1.0, 0.1, 0.2), 1.6)
+		"jungle": air = _weather(110, Color(0.95, 1.0, 0.6, 0.8), 0.08, Vector3(0.2, 0.2, 0.2), 0.5)
+		"works": air = _weather(140, Color(1.0, 0.62, 0.3, 0.85), 0.06, Vector3(0.5, 0.7, 0.1), 1.5)
+		"cave": air = _weather(150, Color(0.5, 0.95, 1.0, 0.8), 0.08, Vector3(0.1, 0.3, 0.1), 0.4)
+		"grave": air = _weather(120, Color(0.45, 1.0, 0.7, 0.8), 0.12, Vector3(0.2, 0.5, 0.1), 0.6)
+		"heights": air = _weather(120, Color(1.0, 0.95, 0.75, 0.9), 0.08, Vector3(1.0, 0.2, 0.2), 2.0)
+		"citadel": air = _weather(200, Color(1.0, 0.4, 0.2, 0.9), 0.07, Vector3(0.4, 0.6, 0.1), 1.6)
+		"storm":
+			air = _weather(620, Color(0.72, 0.82, 0.95, 0.5), 0.03, Vector3(0.22, -1, 0.05), 24.0)
+			(air.mesh as QuadMesh).size = Vector2(0.022, 1.0)
+			air.lifetime = 0.8
+			(( air.mesh as QuadMesh).material as StandardMaterial3D).billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 		"castle": air = _weather(120, Color(1.0, 0.6, 0.25, 0.85), 0.07, Vector3(0.5, 0.5, 0.1), 1.4)
-	if kind == "sand":
-		dust = _weather(420, Color(0.96, 0.80, 0.55, 0.5), 0.5, Vector3(1, -0.05, 0.25), 17.0)
+	if kind in ["sand", "fog"]:
+		dust = _weather(420, Color(0.96, 0.80, 0.55, 0.5) if kind == "sand" else Color(0.7, 0.9, 0.8, 0.25), 0.5, Vector3(1, -0.05, 0.25), 17.0 if kind == "sand" else 4.0)
 		dust.emitting = false
 
 func _weather(n: int, c: Color, sz: float, dir: Vector3, sp: float) -> CPUParticles3D:
@@ -65,7 +81,10 @@ func _weather(n: int, c: Color, sz: float, dir: Vector3, sp: float) -> CPUPartic
 
 func tick(dt: float) -> void:
 	for a in [air, dust]: if a: a.global_position = game.camera.global_position + Vector3(0, 2, 0)
-	if kind == "sand": _sand(dt)
+	if flash > 0.0:
+		flash = maxf(0.0, flash - dt * 3.2)
+		game.sun.light_energy = lit_base + flash * 3.0
+	if kind in ["sand", "fog"]: _sand(dt)
 	elif kind != "" and game.mode == "play" and game.goal >= 0:
 		t -= dt
 		if t <= 0.0:
@@ -100,7 +119,7 @@ func drop(p: Vector3, r: float, dmg: float, look: String, wait := 1.35) -> void:
 	mi.scale = Vector3(r, 1, r)
 	live.append([wait, p, r, dmg, look, mi, wait, false])
 
-const COL := {"meteor": Color("ff7a2a"), "cannon": Color("ffc27a"), "rock": Color("c9b89a"), "spore": Color("a8ff6a"), "star": Color("b79bff"), "quake": Color("e0b070"), "storm": Color("9fd0ff")}
+const COL := {"meteor": Color("ff7a2a"), "cannon": Color("ffc27a"), "rock": Color("c9b89a"), "spore": Color("a8ff6a"), "star": Color("b79bff"), "quake": Color("e0b070"), "storm": Color("9fd0ff"), "steam": Color("b8ffd0")}
 
 func _fall(p: Vector3, look: String) -> void:
 	var c: Color = COL.get(look, Color.WHITE)
@@ -118,7 +137,10 @@ func _land(q: Array) -> void:
 		"meteor", "cannon": game.vfx.blast(p, r, c, "fire")
 		"star": game.vfx.blast(p, r, c, "ice")
 		"spore": game.vfx.blast(p, r, c, "pillar")
-		"storm": game.vfx.blast(p, r, c, "nova")
+		"storm":
+			game.vfx.blast(p, r, c, "nova")
+			if game.stage.biome == "storm": flash = 1.0
+		"steam": game.vfx.blast(p, r, c, "pillar")
 		_: game.vfx.quake(p, r, c)
 	var d: float = p.distance_to(game.hero.global_position)
 	if d < 26.0:
@@ -143,14 +165,14 @@ func _sand(dt: float) -> void:
 		if storm < 0.5 and not dust.emitting:
 			dust.emitting = true
 			storm_in = 14.0
-			game.hud.popup("SANDSTORM", Color("ffd9a0"))
+			game.hud.popup("SANDSTORM" if kind == "sand" else "THE FOG ROLLS IN", Color("ffd9a0") if kind == "sand" else Color("a8ffd0"))
 		else:
 			dust.emitting = false
 			storm_in = float(h.every)
 	storm = move_toward(storm, 1.0 if dust.emitting else 0.0, dt * 0.45)
-	game.env.fog_depth_begin = lerpf(base_fog.x, 5.0, storm)
-	game.env.fog_depth_end = lerpf(base_fog.y, 62.0, pow(storm, 0.35))
-	game.env.fog_light_color = base_col.lerp(Color(0.86, 0.62, 0.38), storm)
+	game.env.fog_depth_begin = lerpf(base_fog.x, 5.0 if kind == "sand" else 3.0, storm)
+	game.env.fog_depth_end = lerpf(base_fog.y, 62.0 if kind == "sand" else 48.0, pow(storm, 0.35))
+	game.env.fog_light_color = base_col.lerp(Color(0.86, 0.62, 0.38) if kind == "sand" else Color(0.40, 0.52, 0.48), storm)
 	game.env.fog_sky_affect = lerpf(0.2, 0.95, storm)
 
 func _exit_tree() -> void:

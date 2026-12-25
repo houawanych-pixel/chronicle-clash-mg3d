@@ -64,6 +64,7 @@ func run() -> void:
 		await looks()
 		get_tree().quit()
 		return
+	check("every goal can be reached in turn", bad_order().is_empty(), str(bad_order()))
 	for id in ids: await play(id)
 	print("WARRIORS RESULT %d/%d PASS" % [ok, all])
 	get_tree().quit()
@@ -317,3 +318,23 @@ func above(id: String) -> void:
 	game.env.fog_enabled = true
 	game.set_process(true)
 	game.hud.visible = true
+
+## each goal's areas must be open once the goals before it are done, and the warlord shut in until then
+func bad_order() -> Array:
+	var bad: Array = []
+	for id in game.Stages.ORDER:
+		var st: Dictionary = game.Stages.STAGES[id]
+		for q in st.needs.split(" ", false): if game.Stages.ORDER.find(q) >= game.Stages.ORDER.find(id) or game.Stages.ORDER.find(q) < 0: bad.append(id + " needs " + q)
+		for i in st.goals.size():
+			var seen := {st.start: true}
+			for r in st.areas.size():
+				for p in st.paths:
+					if not seen.has(p[0]) and not seen.has(p[1]): continue
+					var shut := false
+					for g in st.gates: if int(g[2]) >= i and (g[0] == p[0] and g[1] == p[1] or g[0] == p[1] and g[1] == p[0]): shut = true
+					if not shut:
+						seen[p[0]] = true
+						seen[p[1]] = true
+			for a in st.goals[i].at: if not seen.has(a): bad.append("%s goal %d: %s" % [id, i, a])
+			if not st.get("village", false) and i < st.goals.size() - 1 and seen.has(st.goals[-1].at[0]): bad.append("%s: warlord open at goal %d" % [id, i])
+	return bad

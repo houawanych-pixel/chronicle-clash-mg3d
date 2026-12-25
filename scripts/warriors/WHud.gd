@@ -43,7 +43,7 @@ const BTN := [["attack", Vector2(-118, 598), 72.0, "ATTACK"], ["strong", Vector2
 func _ready() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
-	for n in ["world", "highmere", "larkhollow", "icevein", "mistfen", "kestrel_bay", "stonewake", "dread_cay", "moonshoal"]: art[n] = load("res://assets/warriors/map/%s.jpg" % n)
+	for n in ["world", "highmere", "larkhollow", "icevein", "mistfen", "kestrel_bay", "stonewake", "dread_cay", "moonshoal", "sunreach", "asterreach", "goldmere", "aurelane", "seabreak", "windscar", "greyfen", "dawnrift", "ravenspire"]: art[n] = load("res://assets/warriors/map/%s.jpg" % n)
 	for n in ["portrait_lance", "portrait_ally", "portrait_blonde_lance", "portrait_boss"]: art[n] = load("res://assets/citadel/%s.png" % n)
 	for n in ["ranger", "gunner"]: if ResourceLoader.exists("res://assets/warriors/map/face_%s.png" % n): art[n] = load("res://assets/warriors/map/face_%s.png" % n)
 
@@ -425,7 +425,7 @@ func _map() -> void:
 	para(R.position + Vector2(22, 278), s.blurb, 17, Color(0.86, 0.88, 0.92), 346)
 	var y := R.position.y + 382
 	text(Vector2(R.position.x + 22, y), "DIFFICULTY", 14, Color(0.65, 0.7, 0.78), -1)
-	text(Vector2(R.end.x - 22, y), s.level if not s.has("village") else "PEACEFUL, FOR NOW", 17, {"EASY": Color("ffd34a"), "EVEN": Color("ff9a3a"), "TOUGH": Color("ff5a4a"), "INCREDIBLE": Color("b07aff"), "IMPOSSIBLE": Color("c8ccd6"), "BEYOND": Color("ffe9a0")}.get(s.level, GREEN), 1)
+	text(Vector2(R.end.x - 22, y), s.level if not s.has("village") else "PEACEFUL, FOR NOW", 17, {"EASY": Color("ffd34a"), "EVEN": Color("ff9a3a"), "TOUGH": Color("ff5a4a"), "INCREDIBLE": Color("b07aff"), "IMPOSSIBLE": Color("c8ccd6"), "INVINCIBLE": Color("ffffff"), "BEYOND": Color("ffe9a0")}.get(s.level, GREEN), 1)
 	text(Vector2(R.position.x + 22, y + 28), "FIRST CLEAR", 14, Color(0.65, 0.7, 0.78), -1)
 	text(Vector2(R.end.x - 22, y + 28), "+%d COINS" % s.coins, 17, Color("ffe08a"), 1)
 	if game.save.best.has(pick):

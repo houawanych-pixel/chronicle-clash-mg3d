@@ -193,8 +193,8 @@ func start(id: String) -> void:
 	land = Land.new()
 	field.add_child(land)
 	land.build(stage)
-	foe_hp = {"EASY": 1.0, "VILLAGE": 1.15, "EVEN": 1.25, "TOUGH": 1.45, "INCREDIBLE": 1.7, "IMPOSSIBLE": 1.95, "BEYOND": 2.2}[stage.level]
-	foe_dmg = {"EASY": 0.8, "VILLAGE": 0.85, "EVEN": 0.9, "TOUGH": 1.0, "INCREDIBLE": 1.1, "IMPOSSIBLE": 1.2, "BEYOND": 1.3}[stage.level]
+	foe_hp = {"EASY": 1.0, "VILLAGE": 1.15, "EVEN": 1.25, "TOUGH": 1.45, "INCREDIBLE": 1.7, "IMPOSSIBLE": 1.95, "INVINCIBLE": 2.08, "BEYOND": 2.2}[stage.level]
+	foe_dmg = {"EASY": 0.8, "VILLAGE": 0.85, "EVEN": 0.9, "TOUGH": 1.0, "INCREDIBLE": 1.1, "IMPOSSIBLE": 1.2, "INVINCIBLE": 1.25, "BEYOND": 1.3}[stage.level]
 	max_swings = 4 if stage.level in ["EASY", "VILLAGE", "EVEN"] else 6
 	flora = Flora.new()
 	flora.biome = stage.biome
@@ -317,7 +317,7 @@ func _scenery() -> void:
 ## each land's own scenery (WProps): on the open ground, along the cliffs, up on them, and giants on the horizon
 func _props(rng: RandomNumberGenerator) -> void:
 	if not ResourceLoader.exists(PROPS): return
-	var P: GDScript = load(PROPS)
+	var P: GDScript = load("res://scripts/warriors/WProps2.gd")      # knows both kits
 	var B: Dictionary = Biomes.of(stage.biome)
 	for q in B.props:
 		var want: int = int(q[1] * (0.55 if phone else 1.0))
@@ -334,7 +334,7 @@ func _props(rng: RandomNumberGenerator) -> void:
 			match q[2]:
 				"in": fit = d < -1.6 and d > -9.0 and (on_road < 0.25 or B.has("walls"))
 				"edge": fit = d > -1.8 and d < 1.0
-				"out": fit = d > 7.0 and d < 60.0 and land.slope(x, z) < 1.1 and land._shore(x, z) < 0.1
+				"out": fit = d > 7.0 and d < 60.0 and land.slope(x, z) < 1.1 and (land._shore(x, z) < 0.1)
 				"low": fit = d < 6.0 and d > -5.0 and h < land.water_y + 1.6 and h > land.water_y - 0.5
 			if not fit: continue
 			if q[0] in ["reeds", "lily"] and absf(h - land.water_y) > (0.7 if q[0] == "reeds" else 0.45): continue
@@ -344,6 +344,7 @@ func _props(rng: RandomNumberGenerator) -> void:
 			for u in used: if at.distance_to(u) < 2.0 + float(q[4]) * 3.0: near = true
 			for g in land.gates: if at.distance_to(g.c) < 11.0: near = true
 			if at.distance_to(stage.areas[stage.start].p) < 8.0: near = true
+			if float(q[4]) > 0.0 and d < 1.5 and _road_gap(at) < 3.6 + float(q[4]): near = true
 			if near: continue
 			used.append(at)
 			var sc: float = q[3] * rng.randf_range(0.82, 1.22)
@@ -364,25 +365,54 @@ func _props(rng: RandomNumberGenerator) -> void:
 		if phone or q[2] == "out": mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		field.add_child(mi)
 	land._ways()
+	if B.has("ceiling"): _cave(rng, P, float(B.ceiling))
 	for f in B.far:
 		var a := deg_to_rad(float(f[1]))
 		var x := sin(a) * float(f[2])
 		var z := -cos(a) * float(f[2])
 		var n: Node3D = P.landmark(f[0])
 		field.add_child(n)
-		n.position = Vector3(x, (maxf(land.water_y, 0.0) + (float(f[3]) if f[0] == "broken_moon" else 0.0)) if f[0] in ["fleet", "broken_moon", "drowned_towers"] else ( land.far_h.call(x, z) + float(f[3]) - 6.0), z)
+		n.position = Vector3(x, (maxf(land.water_y, 0.0) + (float(f[3]) if f[0] == "broken_moon" else 0.0)) if f[0] in ["fleet", "broken_moon", "drowned_towers", "sun_ring"] else ( land.far_h.call(x, z) + float(f[3]) - 6.0), z)
 		n.rotation.y = -a
 		n.scale = Vector3.ONE * float(f[4])
+
+## metres to the middle of the nearest path: nothing solid may stand there
+func _road_gap(at: Vector2) -> float:
+	var best := 999.0
+	for l in stage.paths:
+		var a: Vector2 = stage.areas[l[0]].p
+		best = minf(best, at.distance_to(Geometry2D.get_closest_point_to_segment(at, a, stage.areas[l[1]].p)))
+	return best
+
+## a roof of rock overhead, hung with stone and lit crystal
+func _cave(rng: RandomNumberGenerator, P: GDScript, y: float) -> void:
+	var hh := func(x: float, z: float) -> float: return maxf(y + land.crag.get_noise_2d(x * 1.3, z * 1.3) * 26.0, land.height(x, z) + 6.0 if land.outside(x, z) < 20.0 else 0.0)
+	field.add_child(P.ceiling(420.0, hh))
+	for q in [["stalactite", 90, 2.6], ["geode", 34, 1.6]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = P.prop(q[0])
+		mm.instance_count = q[1]
+		for i in int(q[1]):
+			var x := rng.randf_range(-165, 165)
+			var z := rng.randf_range(-165, 165)
+			var b := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * float(q[2]) * rng.randf_range(0.7, 1.5))
+			if q[0] == "geode": b = Basis(Vector3.RIGHT, PI) * b
+			mm.set_instance_transform(i, Transform3D(b, Vector3(x, hh.call(x, z) + 1.0, z)))
+		var mi := MultiMeshInstance3D.new()
+		mi.multimesh = mm
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		field.add_child(mi)
 
 ## a walled city: curtain walls and towers follow the edge of the streets, rooftops behind them
 func _city(rng: RandomNumberGenerator) -> void:
 	if ResourceLoader.exists(PROPS):
 		var P: GDScript = load(PROPS)
 		var hh := func(x: float, z: float) -> float: return land.height(x, z)
-		var tw: ArrayMesh = P.tower(15.0, 3.0, "castle")
+		var tw: ArrayMesh = P.tower(15.0, 3.0, land.B.walls)
 		var spots: Array = []
 		for l in land.rim(1.4):
-			field.add_child(P.wall(l, hh, "castle"))
+			field.add_child(P.wall(l, hh, land.B.walls))
 			for i in range(0, l.size() - 1, 13): spots.append(Transform3D(Basis(Vector3.UP, i), Vector3(l[i].x, land.height(l[i].x, l[i].y) - 1.0, l[i].y)))
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -392,6 +422,7 @@ func _city(rng: RandomNumberGenerator) -> void:
 		var mi := MultiMeshInstance3D.new()
 		mi.multimesh = mm
 		field.add_child(mi)
+	if land.B.walls != "castle": return
 	var kit: Node3D = (load("res://assets/village/village_kit.glb") as PackedScene).instantiate()
 	var ms: Array = kit.find_children("*", "MeshInstance3D", true, false)
 	var by: Array = []
@@ -515,6 +546,7 @@ func next_goal() -> void:
 	goal_kos = 0
 	goal_t = 0.0
 	goal_call = 0.0
+	lit.clear()
 	if goal >= stage.goals.size():
 		win()
 		return
@@ -527,10 +559,12 @@ func next_goal() -> void:
 			var e := Elite.new()
 			field.add_child(e)
 			var bs: bool = g.type == "boss"
-			e.setup(self, ar, bs, g.get("boss", "CAPTAIN OF " + String(stage.areas[ar].name).to_upper()), float(g.hp) if bs else 620.0 * foe_hp)
+			var nm: Variant = g.get("boss", "CAPTAIN OF " + String(stage.areas[ar].name).to_upper())
+			e.setup(self, ar, bs, nm[g.at.find(ar)] if nm is Array else nm, float(g.hp) if bs else 620.0 * foe_hp)
 			e.style = g.get("style", "")
 			elites.append(e)
 	if g.type == "boss": song("boss")
+	if g.type == "light": for ar in g.at: _beacon(ar)
 
 func goal_left() -> String:
 	if goal < 0 or goal >= stage.goals.size(): return ""
@@ -538,6 +572,7 @@ func goal_left() -> String:
 	if g.type == "ko": return "%d / %d" % [mini(goal_kos, g.n), g.n]
 	if g.type == "hold": return "%d%%" % int(100.0 * goal_t / float(g.secs))
 	if g.type == "race": return "%ds" % ceili(maxf(0.0, float(g.secs) - goal_t))
+	if g.type == "light": return "%d / %d" % [lit.size(), g.at.size()]
 	var n := 0
 	for ar in g.at: if ar in taken: n += 1
 	return "%d / %d" % [n, g.at.size()] if g.type == "captains" else ""
@@ -547,7 +582,8 @@ func goal_spots() -> Array:
 	var out: Array = []
 	if goal < 0 or goal >= stage.goals.size() or stage.is_empty(): return out
 	for ar in stage.goals[goal].at:
-		if ar in taken and stage.goals[goal].type != "ko": continue
+		if ar in taken and stage.goals[goal].type not in ["ko", "light", "hold", "race"]: continue
+		if stage.goals[goal].type == "light" and ar in lit: continue
 		var p: Vector3 = land.area_pos(ar)
 		for e in elites: if is_instance_valid(e) and e.area == ar and e.alive(): p = e.global_position
 		out.append(p)
@@ -587,6 +623,19 @@ func _check_goal(dt: float) -> void:
 				goal_call = 5.0
 				reinforce(g.at[0], 14)
 		done = goal_t >= float(g.secs)
+	elif g.type == "light":
+		# stand at a beacon and it wakes; they come running
+		var near := ""
+		for ar in g.at:
+			if ar not in lit and Vector2(hero.global_position.x, hero.global_position.z).distance_to(stage.areas[ar].p) < 5.0: near = ar
+		goal_t = goal_t + dt if near != "" else 0.0
+		if near != "" and goal_t >= 1.6:
+			goal_t = 0.0
+			lit.append(near)
+			_wake(near)
+			hud.popup("BEACON LIT  %d / %d" % [lit.size(), g.at.size()], Color("ffe28a"))
+			reinforce(near, 12)
+		done = lit.size() >= g.at.size()
 	elif g.type == "race":
 		goal_t += dt
 		var a: Dictionary = stage.areas[g.at[0]]
@@ -607,8 +656,34 @@ func _check_goal(dt: float) -> void:
 		for a in stage.areas: if stage.areas[a].has("pop") and _reach(a) and crowd.count_in(a) < 5 and a not in taken: crowd.fill(a, int(pop * float(stage.areas[a].pop) * 0.8))
 	else: hud.popup("MISSION COMPLETE", Color("ffe28a"))
 
+## a beacon you wake by standing at it
+var lit: Array = []
+func _beacon(ar: String) -> void:
+	var n: Node3D = Node3D.new()
+	n.name = "Beacon_" + ar
+	field.add_child(n)
+	n.position = land.area_pos(ar)
+	var mi := MeshInstance3D.new()
+	mi.mesh = load("res://scripts/warriors/WProps2.gd").prop("beacon")
+	n.add_child(mi)
+	land.solids.append([stage.areas[ar].p, 1.3])
+	vfx.pillar(n.position, 1.2, 26.0, Color("ffe28a"), 2.0)
+
+func _wake(ar: String) -> void:
+	var n := field.get_node_or_null("Beacon_" + ar)
+	if n == null: return
+	var mi := MeshInstance3D.new()
+	mi.mesh = load("res://scripts/warriors/WProps2.gd").beacon_flame()
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(mi)
+	vfx.pillar(n.position, 3.0, 44.0, Color("ffd27a"), 1.6)
+	vfx.ring(n.position, 14.0, Color("ffd27a"), 0.9)
+	sfx("outpost_captured", -7.0)
+	crowd.strike(func(p: Vector3) -> bool: return p.distance_to(n.position) < 11.0, 90.0, n.position, 11.0, 9.0, hero)
+
 func respawn_area(from: String) -> String:
 	if mode != "play" or (village and not village.raid): return ""
+	if stage.get("rise", false) and from not in taken and from not in lit and stage.areas[from].has("pop") and randf() < 0.55: return from      # the dead get up where they fell
 	var opts: Array = []
 	for a in stage.areas:
 		if a == from or a in taken or not stage.areas[a].has("pop") or not _reach(a): continue
@@ -1078,6 +1153,7 @@ func _process(delta: float) -> void:
 		for e in field.get_children(): if e is Node3D and e.get_script() == Elite and e not in elites: e.tick(dt)
 		crowd.tick(dt)
 		hazard.tick(dt)
+		if land: land.tide(dt, self)
 		if land == null: return
 		vfx.tick(dt)
 		_drones(dt)

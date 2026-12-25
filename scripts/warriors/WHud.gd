@@ -680,6 +680,7 @@ func _radar() -> void:
 		diamond(c + a, 7 + sin(clock * 5.0), Color("ffcf3a"), Color(0.2, 0.1, 0.0))
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -9).rotated(-h.yaw + game.cam_yaw), c + Vector2(6, 7).rotated(-h.yaw + game.cam_yaw), c + Vector2(-6, 7).rotated(-h.yaw + game.cam_yaw)]), CREAM)
 	draw_arc(c, R + 4, 0, TAU, 60, GOLD, 3.0, true)
+	hits.append([Rect2(c - Vector2(R, R), Vector2(R, R) * 2.0), "pause"])      # tap the little map: the whole map
 	var a: String = game.land.area_at(h.global_position)
 	text(Vector2(W - 80, c.y + R + 24), String(game.stage.areas[a].name), 14, CREAM, 1)
 

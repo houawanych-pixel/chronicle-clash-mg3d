@@ -39,6 +39,19 @@ func run() -> void:
 	await shot("w_map")
 	game.save.cleared = []
 	check("later stages start locked", not game.unlocked("icevein") and not game.unlocked("bramblehaven"))
+	if ids[0] == "maptap":
+		game.start("redwold")
+		await hold(3.0)
+		await shot("maptap_1")
+		var hit := ""
+		for h in game.hud.hits: if (h[0] as Rect2).has_point(Vector2(game.hud.W - 104, 92)): hit = h[1]
+		print("WARRIORS ", "PASS" if hit == "pause" else "FAIL", " tap on the little map gives: ", hit)
+		game.hud.act(hit) if game.hud.has_method("act") else null
+		await hold(0.5)
+		await shot("maptap_2")
+		print("WARRIORS mode ", game.mode)
+		get_tree().quit()
+		return
 	if ids[0] == "above":
 		for q in ids.slice(1): await above(q)
 		get_tree().quit()

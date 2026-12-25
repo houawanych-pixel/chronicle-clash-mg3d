@@ -7,11 +7,22 @@ The older stages are untouched: OLDER STAGES on the map, or `play/?citadel`, `?v
 
 ## Loop
 World map (the owner's painted map) -> choose up to four fighters (three on phones) -> stage.
-1. **Highmere Foothills**: vanguard, two watchposts, gates open, counterattack, Dark Knight. Opens Bramblehaven.
-2. **Bramblehaven**: walk, talk, shop (smith, apothecary, shrine). The raid starts after about 85 calm seconds the first
-   time, or ring the bell by the shrine. Clearing it opens Wintermaw Keep.
-3. **Wintermaw Keep**: snow zone, three beacons, outer court, Winter Warlord.
-`?unlockall` opens everything for testing. Progress saves in the browser.
+| Stage | Land | What makes it its own |
+|---|---|---|
+| Highmere Foothills | meadow | first battle, two watchposts, Dark Knight |
+| Bramblehaven | village | calm, then a raid in the streets, then calm again; smith, apothecary, shrine |
+| Redwold Canyon | desert canyon | giant bones, mesas, sandstorms |
+| Gloamwood | dark forest | giant dead trees, glowing mushrooms, spores |
+| Wintermaw Keep | snow | three beacons, Winter Warlord |
+| Falconmere Harbor | open coast | warships shelling the beach |
+| Veilwater Marsh | swamp | mangroves; wading slows you |
+| Hollowspire Range | mountain climb | outrun the rockslide, green foot to snowy summit |
+| Siege of Highmere | castle city | walls, towers, streets, siege engines; hold the line |
+| Cinderjaw Crater | volcano | lava pools, falling fire |
+| Eclipse Spire | under a broken moon | finale, two bosses |
+
+Order and what opens what: `ORDER` and `needs` in `WStages.gd`. Maps are our own; the shared idea is the genre's flow.
+`?stage=eclipse` goes straight to one stage. TEST: OPEN ALL STAGES on the map opens everything. `?unlockall` opens everything for testing. Progress saves in the browser.
 
 ## Controls
 Touch: left stick, drag the right side to look, buttons on screen, tap a portrait to swap fighter.
@@ -22,6 +33,10 @@ After a big swing (or a rune hit) a captain's rune circle shows: empty it, then 
 ## Files (`scripts/warriors/`)
 - `WStages.gd` stage data: areas, paths, gates, goals. New stage = new entry here.
 - `WLand.gd` terrain from that data, cliffs, gates, route finding. `WFlora.gd` trees.
+- `WBiomes.gd` how each land looks: ground, rock, leaves, sky, fog, scenery, far landmarks. New land = new entry.
+- `WProps.gd` scenery built in code (palms, mangroves, ships, crystals, castle walls and towers, volcano, moon).
+- `WHazard.gd` falling danger with red warning circles, storms, weather.
+- Goal kinds: clear, take, boss, `hold` (survive the clock), `race` (arrive before it).
 - `WCrowd.gd` the army: one MultiMesh, animation read from textures baked by `tools/warriors/`
   (`dump_mesh.gd` -> `simplify.py` -> `bake_grunt.gd`). 1,300 triangles a soldier, 150 at once (84 on phones).
 - `WRoster.gd` fighters and moves. `WHero.gd` control, computer allies. `WElite.gd` captains and warlords.
@@ -35,3 +50,5 @@ After a big swing (or a rune hit) a captain's rune circle shows: empty it, then 
 
 ## Test
 `godot --headless --fixed-fps 30 --path . res://scenes/warriors.tscn -- --warriors-test=highmere,bramblehaven,icevein`
+
+Pictures of a stage: `... --warriors-test=vista,eclipse --shots=<folder>` (needs a screen, not headless).

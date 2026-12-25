@@ -415,6 +415,11 @@ func _map() -> void:
 	src.position = src.position.clamp(Vector2.ZERO, ps - src.size)
 	draw_texture_rect_region(pic, pr, src)
 	draw_rect(pr, GOLD, false, 2.0)
+	# flip through the stages without hunting for them on the map
+	var at: int = Stages.ORDER.find(pick)
+	button(Rect2(pr.position + Vector2(8, 54), Vector2(52, 60)), "<", "stage_" + String(Stages.ORDER[posmod(at - 1, Stages.ORDER.size())]))
+	button(Rect2(pr.position + Vector2(302, 54), Vector2(52, 60)), ">", "stage_" + String(Stages.ORDER[(at + 1) % Stages.ORDER.size()]))
+	text(Vector2(R.end.x - 22, R.position.y + 216), "%d / %d" % [at + 1, Stages.ORDER.size()], 15, Color(0.75, 0.8, 0.88), 1)
 	text(R.position + Vector2(22, 216), s.region, 15, SKY, -1)
 	text(R.position + Vector2(22, 246), s.name, 26, CREAM, -1)
 	para(R.position + Vector2(22, 278), s.blurb, 17, Color(0.86, 0.88, 0.92), 346)
@@ -430,7 +435,7 @@ func _map() -> void:
 	button(Rect2(R.position + Vector2(22, 474), Vector2(346, 72)), ("ENTER VILLAGE" if s.has("village") else "TO BATTLE") if open else "CLEAR %s FIRST" % _first(s.needs), "go", true, open)
 	var bx := W - 370 if left else 30.0
 	button(Rect2(bx, 654, 190, 44), "OLDER STAGES", "old")
-	button(Rect2(bx, 600, 342, 44), "TEST MODE: ALL STAGES OPEN" if game.save.get("all_open", false) else "TEST MODE: OPEN EVERY STAGE", "all_open")
+	button(Rect2(bx, 600, 342, 44), "TEST: ALL STAGES OPEN" if game.save.get("all_open", false) else "TEST: OPEN ALL STAGES", "all_open")
 	button(Rect2(bx + 202, 654, 140, 44), "SOUND OFF" if not game.save.get("mute", false) else "SOUND ON", "mute")
 
 func _first(needs: String) -> String:

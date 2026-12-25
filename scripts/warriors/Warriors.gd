@@ -110,6 +110,10 @@ func _ready() -> void:
 		add_child(a)
 		voices.append(a)
 	song("map")
+	for id in Stages.ORDER:      # ?stage=eclipse goes straight there
+		if url("stage=" + id):
+			unlock_all = true
+			start.call_deferred(id)
 	if url("warriors-test") or " ".join(OS.get_cmdline_user_args()).contains("--warriors-test"):
 		autotest = load("res://scripts/warriors/WTest.gd").new()
 		autotest.game = self

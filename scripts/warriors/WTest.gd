@@ -39,6 +39,10 @@ func run() -> void:
 	await shot("w_map")
 	game.save.cleared = []
 	check("later stages start locked", not game.unlocked("icevein") and not game.unlocked("bramblehaven"))
+	if ids[0] == "above":
+		for q in ids.slice(1): await above(q)
+		get_tree().quit()
+		return
 	if ids[0] == "vista":
 		for q in ids.slice(1): await vista(q)
 		get_tree().quit()
@@ -274,3 +278,29 @@ func vista(id: String) -> void:
 	game.set_process(true)
 	game.hud.visible = true
 	print("WARRIORS vista ", id, " prims ", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+
+## one overhead picture of a whole stage
+func above(id: String) -> void:
+	game.save["all_open"] = true
+	game.start(id)
+	await hold(1.5)
+	var lo := Vector2(9999, 9999)
+	var hi := -lo
+	for k in game.stage.areas:
+		var a: Dictionary = game.stage.areas[k]
+		lo = lo.min(a.p - Vector2.ONE * float(a.r))
+		hi = hi.max(a.p + Vector2.ONE * float(a.r))
+	var c := (lo + hi) * 0.5
+	var need := maxf((hi.y - lo.y) * 1.05, (hi.x - lo.x) * 0.62) + 30.0
+	game.set_process(false)
+	game.hud.visible = false
+	game.env.fog_enabled = false
+	game.camera.fov = 50.0
+	game.camera.far = 3000.0
+	game.camera.global_position = Vector3(c.x, need * 1.02 + 20.0, c.y + need * 0.52)
+	game.camera.look_at(Vector3(c.x, 10, c.y + need * 0.04))
+	for i in 3: await get_tree().process_frame
+	await shot(id + "_above")
+	game.env.fog_enabled = true
+	game.set_process(true)
+	game.hud.visible = true

@@ -62,7 +62,8 @@ func run() -> void:
 			game.start(q)
 			await hold(1.6)
 			var st: Dictionary = game.stage
-			var to: Vector3 = game.land.area_pos(st.goals[0].at[0])
+			var to: Vector3 = game.land.area_pos(st.goals[0].at[0] if q != "hollowspire" else "saddle")
+			if q == "hollowspire": game.hero.global_position = game.land.area_pos("turn")
 			var d: Vector3 = (to - game.hero.global_position) * Vector3(1, 0, 1)
 			game.hero.safe_t = 99.0
 			game.hero.global_position = game.land.ground(game.hero.global_position + d * 0.35)

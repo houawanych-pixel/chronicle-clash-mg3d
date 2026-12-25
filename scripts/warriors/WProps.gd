@@ -82,6 +82,7 @@ static func _stone(style: String) -> ShaderMaterial:
 	var p: Dictionary = {
 		"castle": {"stone_a": Color("a89c86"), "stone_b": Color("cbc0a9"), "mortar": Color("8b8070"), "ember": 0.0},
 		"frost": {"stone_a": Color("71839c"), "stone_b": Color("a3b5ca"), "mortar": Color("52637c"), "ember": 0.0},
+		"iron": {"stone_a": Color("464c52"), "stone_b": Color("75695c"), "mortar": Color("23272b"), "ember": 0.0},
 		"basalt": {"stone_a": Color("2a2628"), "stone_b": Color("47403f"), "mortar": Color("171415"), "ember": 1.0}}[style]
 	return _shader(STONE, "stone_" + style, p)
 
@@ -1301,9 +1302,9 @@ static func _ship(s: Shape, t: Transform3D) -> void:
 
 ## ------------------------------------------------------------------ castle walls
 
-const TRIM := {"castle": Color("2f62b4"), "frost": Color("5fb4e0"), "basalt": Color("8a2a18")}
-const ROOF := {"castle": [Color("264f94"), Color("4f86cc")], "frost": [Color("3c4a60"), Color("7088a6")], "basalt": [Color("5a1a12"), Color("b03a20")]}
-const LAMP := {"castle": Color("ffcf7a"), "frost": Color("a8ecff"), "basalt": Color("ff7a2a")}
+const TRIM := {"castle": Color("2f62b4"), "frost": Color("5fb4e0"), "basalt": Color("8a2a18"), "iron": Color("c98a2a")}
+const ROOF := {"castle": [Color("264f94"), Color("4f86cc")], "frost": [Color("3c4a60"), Color("7088a6")], "basalt": [Color("5a1a12"), Color("b03a20")], "iron": [Color("4a3426"), Color("9a6a44")]}
+const LAMP := {"castle": Color("ffcf7a"), "frost": Color("a8ecff"), "basalt": Color("ff7a2a"), "iron": Color("8dffb8")}
 
 ## cross-section, once round: [across, up, kind] (kind 0 = stone, 1 = painted trim)
 const PROFILE := [[1.95, -3.0, 0], [1.95, 0.0, 0], [1.3, 2.4, 0], [1.1, 6.3, 0], [1.4, 6.55, 1], [1.4, 6.85, 1], [1.12, 7.0, 0], [1.12, 8.05, 0], [0.72, 8.05, 0], [0.72, 7.05, 0], [-0.72, 7.05, 0], [-0.72, 8.05, 0], [-1.12, 8.05, 0], [-1.12, 7.0, 0], [-1.4, 6.85, 0], [-1.4, 6.55, 1], [-1.1, 6.3, 1], [-1.3, 2.4, 0], [-1.95, 0.0, 0], [-1.95, -3.0, 0]]

@@ -497,7 +497,7 @@ static func _landmark(kind: String) -> ArrayMesh:
 			for i in 46:
 				s.paint(Color("23491f"), Color("6a9a3c"))
 				var a := i * 2.4
-				s.lump(_dir(a) * (80 + (i % 7) * 9) + Vector3.UP * 2, Vector3(12, 11, 12) * s.rng.randf_range(0.7, 1.4), 4, 8, 0.2, 0.7)
+				s.lump(_dir(a) * (80 + (i % 5) * 6) + Vector3.UP * 1, Vector3(12, 11, 12) * s.rng.randf_range(0.7, 1.4), 4, 8, 0.2, 0.7)
 		"mill_hill":
 			s.paint(Color("9a7d2e"), Color("e2c25e"))
 			s.lathe([[-24, 210], [-4, 160], [10, 100], [18, 50], [20, 0]], 24)
@@ -513,7 +513,7 @@ static func _landmark(kind: String) -> ArrayMesh:
 					s.plate([Vector2(-0.1, 0), Vector2(0.15, 1.2), Vector2(1.3, 1.4), Vector2(1.25, 6.4), Vector2(-0.1, 6.4)], w, 0.12, 0.96)
 			for i in 26:
 				s.paint(Color("5d6b2c"), Color("a5a048"))
-				s.lump(_dir(i * 2.4) * (70 + (i % 6) * 18) + Vector3.UP * 4, Vector3(9, 8, 9) * s.rng.randf_range(0.5, 1.2), 4, 7, 0.2, 0.7)
+				s.lump(_dir(i * 2.4) * (52 + (i % 6) * 9) + Vector3.UP * (15.0 - (i % 6) * 1.6), Vector3(9, 8, 9) * s.rng.randf_range(0.5, 1.2), 4, 7, 0.2, 0.7)
 		"stacks":
 			for q in [[-70, 0, 42, 34, 40], [-20, -14, 40, 46, 52], [34, 0, 46, 30, 36], [82, 10, 30, 40, 26]]:
 				s.paint(Color("3a3f45"), Color("6d757c"))

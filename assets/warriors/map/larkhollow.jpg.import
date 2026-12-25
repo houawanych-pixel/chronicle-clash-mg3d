@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/larkhollow.jpg-da0afff5efed96816d649676f764ed
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.75
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

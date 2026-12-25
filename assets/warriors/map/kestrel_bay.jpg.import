@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/kestrel_bay.jpg-f48eb4e8e5307bf274842d9a9b7bf
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.75
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0

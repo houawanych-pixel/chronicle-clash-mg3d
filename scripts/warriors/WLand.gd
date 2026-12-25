@@ -262,7 +262,7 @@ func _paint() -> void:
 			var c := low.lerp(hi, clampf(bump.get_noise_2d(x * 0.6, z * 0.6) + 0.5, 0.0, 1.0))
 			if water_y > -900.0:     # beaches, mud
 				var sandy := 1.0 - smoothstep(0.3, 2.0 if B.liquid[0] != "swamp" else 0.6, hs[k] - water_y)
-				c = c.lerp({"water": Color(0.80, 0.70, 0.48), "swamp": Color(0.20, 0.17, 0.10), "moonwater": Color(0.52, 0.52, 0.72) if not B.has("ceiling") else Color(0.16, 0.26, 0.32)}.get(B.liquid[0], c), sandy)
+				c = c.lerp({"water": B.get("sand", Color(0.80, 0.70, 0.48)), "swamp": Color(0.20, 0.17, 0.10), "moonwater": Color(0.52, 0.52, 0.72) if not B.has("ceiling") else Color(0.16, 0.26, 0.32)}.get(B.liquid[0], c), sandy)
 			if ds[k] > 6.0: c = c.darkened(0.14)
 			im.set_pixel(i, j, c)
 			rd.set_pixel(i, j, Color(rs[k] * float(B.get("road", 1.0)), 0, 0))
@@ -275,7 +275,7 @@ func _paint() -> void:
 			m = (m * 0.35).lerp(m * 1.25, inside)
 			var edge := 1.0 - smoothstep(0.0, 2.2, absf(ds[k]))
 			m = m.lerp(Color(0.95, 0.82, 0.5), edge * 0.7)
-			if hs[k] < water_y: m = m.lerp({"water": Color(0.2, 0.6, 0.8), "swamp": Color(0.25, 0.32, 0.16), "moonwater": Color(0.35, 0.4, 0.85)}.get(B.liquid[0], Color(0.8, 0.86, 0.95)), 0.7)
+			if hs[k] < water_y: m = m.lerp({"water": Color(0.2, 0.6, 0.8), "swamp": Color(0.25, 0.32, 0.16), "moonwater": Color(0.35, 0.4, 0.85), "darkwater": Color(0.16, 0.26, 0.34)}.get(B.liquid[0], Color(0.8, 0.86, 0.95)), 0.7)
 			m.a = 0.95 - smoothstep(14.0, 40.0, ds[k]) * 0.95
 			mp.set_pixel(i, j, m)
 	map_tex = ImageTexture.create_from_image(mp)
@@ -408,7 +408,7 @@ func _liquid(m: Mesh, at: Vector3, kind: String) -> MeshInstance3D:
 		mt.set_shader_parameter("size", SIZE)
 		mt.set_shader_parameter("level", at.y)
 	elif kind != "lava":
-		var c: Array = {"water": [Vector3(0.02, 0.30, 0.42), Vector3(0.16, 0.66, 0.70), 0.78], "swamp": [Vector3(0.07, 0.10, 0.05), Vector3(0.24, 0.30, 0.15), 0.72], "moonwater": [Vector3(0.05, 0.07, 0.28), Vector3(0.40, 0.46, 0.95), 0.80]}[kind]
+		var c: Array = {"darkwater": [Vector3(0.02, 0.06, 0.09), Vector3(0.15, 0.24, 0.29), 0.9], "water": [Vector3(0.02, 0.30, 0.42), Vector3(0.16, 0.66, 0.70), 0.78], "swamp": [Vector3(0.07, 0.10, 0.05), Vector3(0.24, 0.30, 0.15), 0.72], "moonwater": [Vector3(0.05, 0.07, 0.28), Vector3(0.40, 0.46, 0.95), 0.80]}[kind]
 		mt.set_shader_parameter("deep", c[0])
 		mt.set_shader_parameter("shine", c[1])
 		mt.set_shader_parameter("body", c[2])

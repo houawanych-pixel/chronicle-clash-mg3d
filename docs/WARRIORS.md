@@ -19,6 +19,15 @@ World map (the owner's painted map) -> choose up to four fighters (three on phon
 | Hollowspire Range | mountain climb | outrun the rockslide, green foot to snowy summit |
 | Siege of Highmere | castle city | walls, towers, streets, siege engines; hold the line |
 | Cinderjaw Crater | volcano | lava pools, falling fire |
+| Solbloom Gardens | cherry blossom | light four beacons, pagoda court |
+| Tideward Haven | jungle ruins | the tide comes in and floods the low roads |
+| Sunvault Fields | golden farmland | the biggest open battle, hold the great field |
+| Crownriver Ironworks | factory | steel walls, steam jets, shut down three cores |
+| The Drowned Archive | crystal cave | a rock roof, falling stone, sunken bookshelves |
+| Stormbreak Cliffs | storm coast | rain, and lightning that aims at you |
+| The Ivory Sepulcher | graveyard | soldiers get back up until the lamps are lit; fog |
+| Zenith Heights | temples over a sea of clouds | climb, two bosses |
+| Ravenspire Citadel | the enemy capital | black walls, twin warlords at once, the Raven King |
 | Eclipse Spire | under a broken moon | finale, two bosses |
 
 Order and what opens what: `ORDER` and `needs` in `WStages.gd`. Maps are our own; the shared idea is the genre's flow.
@@ -36,7 +45,9 @@ After a big swing (or a rune hit) a captain's rune circle shows: empty it, then 
 - `WBiomes.gd` how each land looks: ground, rock, leaves, sky, fog, scenery, far landmarks. New land = new entry.
 - `WProps.gd` scenery built in code (palms, mangroves, ships, crystals, castle walls and towers, volcano, moon).
 - `WHazard.gd` falling danger with red warning circles, storms, weather.
-- Goal kinds: clear, take, boss, `hold` (survive the clock), `race` (arrive before it).
+- Goal kinds: clear, take, boss, `hold` (survive the clock), `race` (arrive before it), `light` (stand at each beacon to wake it).
+- `WProps2.gd` scenery for the second set of lands. `tools/warriors/prop_sheet.gd` makes contact sheets of it.
+- Stage extras: `tide` [low, high, seconds], `rise` (the fallen get up again), `pools`, `shore`; land extras: `isle` (sea of clouds), `ceiling` (cave), `walls` castle / basalt / iron.
 - `WCrowd.gd` the army: one MultiMesh, animation read from textures baked by `tools/warriors/`
   (`dump_mesh.gd` -> `simplify.py` -> `bake_grunt.gd`). 1,300 triangles a soldier, 150 at once (84 on phones).
 - `WRoster.gd` fighters and moves. `WHero.gd` control, computer allies. `WElite.gd` captains and warlords.

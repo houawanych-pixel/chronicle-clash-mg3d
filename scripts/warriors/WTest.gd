@@ -56,6 +56,25 @@ func run() -> void:
 		for q in ids.slice(1): await above(q)
 		get_tree().quit()
 		return
+	if ids[0] == "front":      # one picture each: the opening view, no buttons
+		for q in ids.slice(1):
+			game.save["all_open"] = true
+			game.start(q)
+			await hold(1.6)
+			var st: Dictionary = game.stage
+			var to: Vector3 = game.land.area_pos(st.goals[0].at[0])
+			var d: Vector3 = (to - game.hero.global_position) * Vector3(1, 0, 1)
+			game.hero.safe_t = 99.0
+			game.hero.global_position = game.land.ground(game.hero.global_position + d * 0.35)
+			game.cam_yaw = atan2(-d.x, -d.z)
+			game.look_t = 9.0
+			await hold(1.4)
+			game.hud.visible = false
+			await get_tree().process_frame
+			await shot(q + "_1")
+			game.hud.visible = true
+		get_tree().quit()
+		return
 	if ids[0] == "vista":
 		for q in ids.slice(1): await vista(q)
 		get_tree().quit()

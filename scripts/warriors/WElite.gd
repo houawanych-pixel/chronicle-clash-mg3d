@@ -144,7 +144,12 @@ func tick(dt: float) -> void:
 	p.y = game.land.height(p.x, p.z)
 	if state == "strike" and atk == "slam" and t < 0.3: p.y += sin(t / 0.3 * PI) * 3.0
 	global_position = p
-	_animate(dt)
+	pose_dt += dt
+	var gap: float = global_position.distance_squared_to(game.hero.global_position)
+	if game.phone: visible = gap < 6400.0
+	if not game.phone or (game.crowd.frame + get_index()) % (2 if gap < 900.0 else 8) == 0:
+		_animate(minf(pose_dt, 0.15))
+		pose_dt = 0.0
 
 func _wind() -> float: return {"sweep": 0.75, "slam": 1.05, "charge": 0.95, "ring": 1.25, "call": 1.3}[atk] * (0.82 if second else 1.0)
 
@@ -250,6 +255,7 @@ func _face(dir: Vector3, dt: float, rate: float) -> void:
 	dir.y = 0.0
 	if dir.length() > 0.05: yaw = lerp_angle(yaw, atan2(-dir.x, -dir.z), 1.0 - exp(-rate * dt))
 
+var pose_dt := 0.0
 func _animate(dt: float) -> void:
 	var C: RefCounted = game.clips
 	if hip_h <= 0.0:

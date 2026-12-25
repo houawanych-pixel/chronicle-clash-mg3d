@@ -157,6 +157,9 @@ func act(a: String) -> void:
 			elif game.mode == "team": game.mode = "map"
 		"resume": game.mode = "play"
 		"mute": game.mute()
+		"speed":
+			game.save.show_speed = not game.save.get("show_speed", false)
+			game.store()
 		"quit", "tomap":
 			game.store()
 			game.to_map()
@@ -258,7 +261,10 @@ func _process(dt: float) -> void:
 		var goal := Vector3(s.map.x + (150.0 if s.map.x < 724.0 else -150.0), s.map.y + 20.0, 1.9) if game.mode == "map" else Vector3(s.map.x, s.map.y, 2.6)
 		if clock < 1.6: goal = Vector3(724, 543, 1.02)
 		view = view.lerp(goal, 1.0 - exp(-2.6 * dt))
-	queue_redraw()
+	paint_t -= dt
+	if not game.phone or paint_t <= 0.0 or not fingers.is_empty() and paint_t <= 0.02 or game.mode in ["map", "team"]:
+		paint_t = 0.045
+		queue_redraw()
 
 # ---------------------------------------------------------------- drawing
 
@@ -331,7 +337,27 @@ func pie(c: Vector2, r: float, u: float, col: Color) -> void:
 	for i in 25: p.append(c + Vector2.from_angle(-PI / 2 + TAU * u * i / 24.0) * r)
 	draw_colored_polygon(p, col)
 
+var paint_t := 0.0
+## one picture holding a disc and a ring: every round button from the same picture goes out in one go
+var round_tex: ImageTexture
+func _round() -> Texture2D:
+	if round_tex: return round_tex
+	var im := Image.create(512, 256, false, Image.FORMAT_RGBA8)
+	for y in 256: for x in 256:
+		var d := Vector2(x - 127.5, y - 127.5).length()
+		im.set_pixel(x, y, Color(1, 1, 1, clampf(126.0 - d, 0.0, 1.0)))
+		im.set_pixel(x + 256, y, Color(1, 1, 1, clampf(126.0 - d, 0.0, 1.0) * clampf(d - 117.5, 0.0, 1.0)))
+	round_tex = ImageTexture.create_from_image(im)
+	return round_tex
+func disc(c: Vector2, r: float, col: Color) -> void: draw_texture_rect_region(_round(), Rect2(c - Vector2(r, r) * 1.016, Vector2(r, r) * 2.032), Rect2(0, 0, 256, 256), col)
+func hoop(c: Vector2, r: float, col: Color) -> void: draw_texture_rect_region(_round(), Rect2(c - Vector2(r, r) * 1.05, Vector2(r, r) * 2.1), Rect2(256, 0, 256, 256), col)
+
 func _draw() -> void:
+	game.lap("")
+	_paint_all()
+	game.lap("hud")
+
+func _paint_all() -> void:
 	_fit()
 	hits.clear()
 	draw_set_transform(off, 0.0, Vector2(k, k))
@@ -517,6 +543,7 @@ func _battle() -> void:
 		if o.alive(): hits.append([r, "swap_%d" % i])
 		y += 58.0
 	_radar()
+	if game.save.get("show_speed", false): text(Vector2(W * 0.5, 708), "%d A SECOND   PICTURE %d" % [roundi(game.speed), game.level + 1], 15, CREAM)
 	# the mission
 	if game.goal >= 0 and game.goal < game.stage.goals.size() and not calm:
 		var g: Dictionary = game.stage.goals[game.goal]
@@ -552,6 +579,8 @@ func _battle() -> void:
 		text(Vector2(maxf(502.0, W * 0.5 - 140.0), 600), "ATTACK builds the string, STRONG ends it: five finishers", 16, Color(1, 1, 1, minf(1.0, tip * 0.5)), 0, false)
 
 func _buttons(h: Node3D) -> void:
+	for b in BTN: disc(Vector2(W + b[1].x, b[1].y), b[2], Color(0.03, 0.05, 0.1, 0.62))
+	var words: Array = []
 	for b in BTN:
 		var id: String = b[0]
 		var c := Vector2(W + b[1].x, b[1].y)
@@ -576,15 +605,15 @@ func _buttons(h: Node3D) -> void:
 				ready = 1.0 if game.save.potions > 0 else 0.0
 				col = Color("7dffb0")
 		var hot: bool = id == "strong" and game.broken_near() or id == "special" and ready >= 1.0 or id == "attack" and h.flurry_t > 0.0
-		draw_circle(c, r, Color(0.03, 0.05, 0.1, 0.62))
 		if ready < 1.0: pie(c, r - 3, ready, Color(col, 0.22))
-		else: draw_circle(c, r - 4, Color(col, 0.17 if not hot else 0.35 + 0.2 * sin(clock * 12.0)))
-		draw_arc(c, r, 0, TAU, 48, Color(col, 1.0 if ready >= 1.0 else 0.4), 4.0 if hot else 2.6, true)
-		if hot: draw_arc(c, r + 7 + 3 * sin(clock * 12.0), 0, TAU, 48, Color(col, 0.8), 3.0, true)
+		else: disc(c, r - 4, Color(col, 0.17 if not hot else 0.35 + 0.2 * sin(clock * 12.0)))
+		hoop(c, r, Color(col, 1.0 if ready >= 1.0 else 0.4))
+		if hot: hoop(c, r + 7 + 3 * sin(clock * 12.0), Color(col, 0.8))
 		_glyph(id, c - Vector2(0, r * 0.12), r * 0.46, Color(1, 1, 1, 0.95 if ready >= 1.0 else 0.45), h)
-		text(c + Vector2(0, r * 0.74), "SMASH" if id == "strong" and hot else label, int(clampf(r * 0.27, 11, 17)), CREAM if ready >= 1.0 else Color(0.7, 0.72, 0.76))
-		if id == "potion": text(c + Vector2(r * 0.75, -r * 0.55), str(int(game.save.potions)), 18, CREAM)
+		words.append([c + Vector2(0, r * 0.74), "SMASH" if id == "strong" and hot else label, int(clampf(r * 0.27, 11, 17)), CREAM if ready >= 1.0 else Color(0.7, 0.72, 0.76)])
+		if id == "potion": words.append([c + Vector2(r * 0.75, -r * 0.55), str(int(game.save.potions)), 18, CREAM])
 		hits.append([Rect2(c - Vector2(r, r) * 1.06, Vector2(r, r) * 2.12), id])
+	for w in words: text(w[0], w[1], w[2], w[3])
 
 func _glyph(id: String, c: Vector2, r: float, col: Color, h: Node3D) -> void:
 	match id:
@@ -663,7 +692,7 @@ func _radar() -> void:
 	for i in range(1, game.trail.size(), 2):
 		if h.calm: break
 		var a: Vector2 = put.call(Vector3(game.trail[i].x, 0, game.trail[i].y))
-		if a.length() < R - 3: draw_circle(c + a, 1.8, Color(1, 0.86, 0.35, 0.9))
+		if a.length() < R - 3: draw_rect(Rect2(c + a - Vector2(1.6, 1.6), Vector2(3.2, 3.2)), Color(1, 0.86, 0.35, 0.9))
 	for i in game.crowd.cap:
 		if game.crowd.st[i] in [0, 7]: continue
 		var a: Vector2 = put.call(game.crowd.pos[i])
@@ -679,7 +708,7 @@ func _radar() -> void:
 		var a: Vector2 = (put.call(s) as Vector2).limit_length(R - 6)
 		diamond(c + a, 7 + sin(clock * 5.0), Color("ffcf3a"), Color(0.2, 0.1, 0.0))
 	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -9).rotated(-h.yaw + game.cam_yaw), c + Vector2(6, 7).rotated(-h.yaw + game.cam_yaw), c + Vector2(-6, 7).rotated(-h.yaw + game.cam_yaw)]), CREAM)
-	draw_arc(c, R + 4, 0, TAU, 60, GOLD, 3.0, true)
+	hoop(c, R + 5, GOLD)
 	hits.append([Rect2(c - Vector2(R, R), Vector2(R, R) * 2.0), "pause"])      # tap the little map: the whole map
 	var a: String = game.land.area_at(h.global_position)
 	text(Vector2(W - 80, c.y + R + 24), String(game.stage.areas[a].name), 14, CREAM, 1)
@@ -791,7 +820,8 @@ func _pause() -> void:
 	button(Rect2(x, 196, 360, 54), "RESTART", "again")
 	button(Rect2(x, 262, 360, 54), "WORLD MAP", "quit")
 	button(Rect2(x, 328, 360, 54), "SOUND ON" if game.save.get("mute", false) else "SOUND OFF", "mute")
-	var y := 420.0
+	button(Rect2(x, 394, 360, 54), "HIDE SPEED" if game.save.get("show_speed", false) else "SHOW SPEED", "speed")
+	var y := 486.0
 	for l in ["ATTACK x1 to x5, then STRONG: five finishers", "DODGE late: time slows, then ATTACK", "Rune circle: empty it, then STRONG to smash", "BLAST, FROST and TIME open a captain's guard", "Hold the stick out of a dodge to sprint", "Keys: J K L, U skill, I special, 1 2 3, Q swap"]:
 		text(Vector2(x, y), l, 16, Color(0.85, 0.88, 0.93), -1, false)
 		y += 27.0

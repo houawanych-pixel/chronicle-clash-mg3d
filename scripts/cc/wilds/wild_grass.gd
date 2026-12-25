@@ -49,6 +49,9 @@ var cells := {}
 var _mat: ShaderMaterial
 var _fmat: ShaderMaterial
 var built := 0
+var lite := false              # phones: fewer, wider blades, closer in
+var at_cell := Vector2i(99999, 99999)
+var full := false
 var flowers := 0
 
 ## v13.367: wild flowers in the grass (white, yellow, blue, pink, by patch), swaying with it.
@@ -87,6 +90,7 @@ func _ready() -> void:
 	_fmat.set_shader_parameter("wind", WIND)
 
 func radius() -> float:
+	if lite: return 27.0
 	return R_WEB if OS.has_feature("web") else R
 
 func _process(_dt: float) -> void:
@@ -94,6 +98,8 @@ func _process(_dt: float) -> void:
 	var p := focus.global_position
 	var rr := radius()
 	var c0 := Vector2i(floori(p.x / CELL), floori(p.z / CELL))
+	if c0 == at_cell and full: return      # nothing new to grow
+	at_cell = c0
 	var n := int(ceil(rr / CELL))
 	for k in cells.keys():
 		var kc: Vector2i = k
@@ -108,8 +114,9 @@ func _process(_dt: float) -> void:
 			want.append(k)
 	want.sort_custom(func(a, b): return Vector2(a - c0).length_squared() < Vector2(b - c0).length_squared())
 	var made := 0
+	full = want.is_empty()
 	for k in want:
-		if made >= 3: break
+		if made >= (1 if lite else 3): break
 		cells[k] = _grow(k)
 		made += 1
 
@@ -120,14 +127,14 @@ func _grow(k: Vector2i) -> MultiMeshInstance3D:
 	mi.material_override = _mat
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = clump_mesh()
+	mm.mesh = lite_clump() if lite else clump_mesh()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(Vector2i(k.x * 7 + 3, k.y * 13 + 1))
 	var p0 := focus.global_position
 	var dc := Vector2((k.x + 0.5) * CELL - p0.x, (k.y + 0.5) * CELL - p0.z).length()
 	var thin := lerpf(1.0, 0.4, clampf(dc / radius(), 0.0, 1.0))
 	var xf: Array = []
-	for i in int(PER_CELL * thin):
+	for i in int(PER_CELL * thin * (0.34 if lite else 1.0)):
 		var x := (k.x + rng.randf()) * CELL
 		var z := (k.y + rng.randf()) * CELL
 		var g: float = land.green(x, z)
@@ -135,7 +142,7 @@ func _grow(k: Vector2i) -> MultiMeshInstance3D:
 		var patch := sin(x * 0.043 + 0.7) * sin(z * 0.037) * 0.5 + 0.5
 		if rng.randf() > 0.55 + 0.45 * patch: continue
 		var h: float = land.height(x, z)
-		var w := rng.randf_range(SIZE.x * 0.7, SIZE.x * 1.2)
+		var w := rng.randf_range(SIZE.x * 0.7, SIZE.x * 1.2) * (1.45 if lite else 1.0)
 		var ht: float = rng.randf_range(SIZE.y * 0.6, SIZE.y) * (0.75 + 0.5 * patch) * land.grass_scale(x, z)   # (short in the villages)
 		xf.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(w, ht, w)), Vector3(x, h - 0.06, z)))
 	mm.instance_count = xf.size()
@@ -145,7 +152,7 @@ func _grow(k: Vector2i) -> MultiMeshInstance3D:
 	var fl: Array = []
 	var fc: Array = []
 	if dc < FLOWER_R and xf.size() > 20:
-		for pch in rng.randi_range(0, 3):
+		for pch in rng.randi_range(0, 1 if lite else 3):
 			var o: Transform3D = xf[rng.randi() % xf.size()]
 			var col: Color = FLOWER_COLS[rng.randi() % FLOWER_COLS.size()]
 			for i in rng.randi_range(6, FLOWERS_PER_PATCH):
@@ -208,6 +215,31 @@ static func clump_mesh() -> ArrayMesh:
 			pr = r
 	_clump = st.commit()
 	return _clump
+
+## The phone's clump: five broader blades, three faces each.
+static var _lite: ArrayMesh
+static func lite_clump() -> ArrayMesh:
+	if _lite != null: return _lite
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 991
+	for b in 5:
+		var ang := TAU * b / 5.0 + rng.randf()
+		var base := Vector3(cos(ang), 0, sin(ang)) * sqrt(rng.randf()) * 0.34
+		var dir := Vector3(cos(ang), 0, sin(ang))
+		var side := Vector3(-dir.z, 0, dir.x) * rng.randf_range(0.05, 0.075)
+		var tall := rng.randf_range(0.6, 1.0)
+		var lean := rng.randf_range(0.15, 0.4)
+		var shade := rng.randf()
+		var mid := base + dir * lean * 0.3 + Vector3(0, tall * 0.55, 0)
+		var tip := base + dir * lean + Vector3(0, tall, 0)
+		for v in [[base - side, 0.0], [base + side, 0.0], [mid + side * 0.7, 0.55], [base - side, 0.0], [mid + side * 0.7, 0.55], [mid - side * 0.7, 0.55], [mid - side * 0.7, 0.55], [mid + side * 0.7, 0.55], [tip, 1.0]]:
+			st.set_normal((Vector3.UP + dir * 0.5).normalized())
+			st.set_uv(Vector2(shade, v[1]))
+			st.add_vertex(v[0])
+	_lite = st.commit()
+	return _lite
 
 ## One flower: a thin stem and a five-petal star facing up with a raised middle (UV.x 1 = petal, coloured per
 ## flower; 0 = the green stem).

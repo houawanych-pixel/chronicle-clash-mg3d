@@ -156,6 +156,18 @@ func blast(p: Vector3, r: float, col: Color, fx: String) -> void:
 			ring(p, r, col)
 			ring(p, r * 0.7, col.lerp(Color.WHITE, 0.4), 0.3)
 
+## Phones stop for a moment the first time each kind of effect is drawn. So every kind is drawn once as the stage
+## opens, just under the ground where nobody sees it, and its materials are kept so they are never made again.
+static var kept: Array = []
+func warm(at: Vector3) -> void:
+	var p := at + Vector3(0, -3.0, -5.0)
+	for k in ["ice", "pillar", "comet", "fire", "quake", "nova"]: blast(p, 0.4, Color(0.5, 0.7, 1.0), k)
+	shoot(p, Vector3.FORWARD, {"kind": "arrow", "speed": 1.0, "reach": 0.2, "dmg": 0.0, "w": 0.01, "boom": 0.0, "pierce": 9}, Color.WHITE, game.hero)
+	kept.clear()
+	for n in game.find_children("*", "GeometryInstance3D", true, false):
+		if n.material_override: kept.append(n.material_override)
+		if n is CPUParticles3D and n.mesh: kept.append(n.mesh)
+
 func shoot(from: Vector3, dir: Vector3, o: Dictionary, col: Color, by: Node3D) -> void:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED

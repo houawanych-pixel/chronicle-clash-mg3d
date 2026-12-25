@@ -52,6 +52,10 @@ func run() -> void:
 		print("WARRIORS mode ", game.mode)
 		get_tree().quit()
 		return
+	if ids[0] == "bench":
+		for q in ids.slice(1): await bench(q)
+		get_tree().quit()
+		return
 	if ids[0] == "above":
 		for q in ids.slice(1): await above(q)
 		get_tree().quit()
@@ -358,3 +362,76 @@ func bad_order() -> Array:
 			for a in st.goals[i].at: if not seen.has(a): bad.append("%s goal %d: %s" % [id, i, a])
 			if not st.get("village", false) and i < st.goals.size() - 1 and seen.has(st.goals[-1].at[0]): bad.append("%s: warlord open at goal %d" % [id, i])
 	return bad
+
+## what one frame costs: a big fight in the first area, everything timed, then what each part puts on the screen
+func bench(id: String) -> void:
+	game.save["all_open"] = true
+	game.start(id)
+	await hold(2.0)
+	var ar: String = game.stage.goals[0].at[0]
+	game.hero.global_position = game.land.area_pos(ar)
+	for i in 3: game.crowd.fill(ar, 30)
+	for i in 90: await get_tree().process_frame
+	game.prof = {}
+	game.prof_on = true
+	var fl := {"flora": 0, "grass": 0}
+	var n := 0
+	var t0: float = game.stage_t
+	while game.stage_t - t0 < 14.0 and game.mode == "play":
+		await get_tree().process_frame
+		game.hero.safe_t = 9.0
+		drive(get_process_delta_time())
+		n += 1
+	game.prof_on = false
+	var s := ""
+	var tot := 0.0
+	for k in game.prof:
+		tot += game.prof[k] / float(n)
+		s += "%s %d  " % [k, game.prof[k] / n]
+	print("WARRIORS bench ", id, " script us/frame: total ", int(tot), " | ", s, "| soldiers ", game.crowd.n_alive, " solids ", game.land.solids.size())
+	if DisplayServer.get_name() == "headless": return
+	game.set_process(false)
+	var count := func() -> Array:
+		for i in 3: await get_tree().process_frame
+		return [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)]
+	var full: Array = await count.call()
+	print("WARRIORS bench ", id, " triangles ", full[0], " draws ", full[1])
+	var parts := {"crowd": [game.crowd], "flora": [game.flora], "grass": [game.grass], "land": [game.land], "hud": [game.hud], "heroes": game.heroes, "captains": game.elites, "vfx": [game.vfx]}
+	for m in game.field.get_children(): if m not in parts.crowd + parts.flora + parts.grass + parts.land + parts.heroes + parts.captains + parts.vfx and m is Node3D: parts[String(m.name)] = [m]
+	for k in parts: parts[k] = parts[k].filter(func(o): return o != null)
+	var rows: Array = []
+	for k in parts:
+		var was: Array = []
+		for o in parts[k]:
+			was.append(o.visible)
+			o.visible = false
+		var c: Array = await count.call()
+		for i in was.size(): parts[k][i].visible = was[i]
+		if full[0] - c[0] > 1500 or full[1] - c[1] > 3: rows.append([full[0] - c[0], full[1] - c[1], k])
+	# and what each costs in time (hide it, draw 12 frames, compare)
+	var ms := func() -> float:
+		for i in 3: await get_tree().process_frame
+		var a := Time.get_ticks_usec()
+		for i in 12: await get_tree().process_frame
+		return (Time.get_ticks_usec() - a) / 12000.0
+	game.level = 0
+	game.fit_picture()
+	var base: float = await ms.call()
+	print("WARRIORS bench ", id, " smallest picture: ", snappedf(base, 0.1), " ms a frame")
+	parts["props"] = []
+	for k in parts.keys(): if k.begins_with("Prop_") or k.begins_with("Landmark"): parts["props"] += parts[k]
+	parts["edge"] = parts.get("Edge", [])
+	for k in ["crowd", "flora", "grass", "land", "hud", "heroes", "captains", "vfx", "props", "edge"]:
+		var was: Array = []
+		for o in parts[k]:
+			was.append(o.visible)
+			o.visible = false
+		print("WARRIORS bench ", id, "   without ", k, ": ", snappedf(base - await ms.call(), 0.1), " ms saved")
+		for i in was.size(): parts[k][i].visible = was[i]
+	game.env.background_mode = Environment.BG_COLOR
+	print("WARRIORS bench ", id, "   without sky: ", snappedf(base - await ms.call(), 0.1), " ms saved")
+	game.env.background_mode = Environment.BG_SKY
+	rows.sort_custom(func(a, b): return a[0] > b[0])
+	for r in rows.slice(0, 5): print("WARRIORS bench ", id, "   ", r[2], ": ", r[0], " triangles, ", r[1], " draws")
+	game.set_process(true)
+	await shot("bench_" + id)

@@ -114,8 +114,12 @@ func tick(dt: float) -> void:
 	p.y = gy + air
 	global_position = p
 	if not mine() and alive(): hp = minf(max_hp, hp + dt * 1.5)
-	_animate(dt)
+	pose_dt += dt
+	if not game.phone or mine() or (game.crowd.frame + get_index()) % (2 if global_position.distance_squared_to(game.hero.global_position) < 400.0 else 4) == 0:
+		_animate(minf(pose_dt, 0.1))
+		pose_dt = 0.0
 
+var pose_dt := 0.0
 func _face(dir: Vector3, dt: float, rate: float) -> void:
 	if dir.length() > 0.05: yaw = lerp_angle(yaw, atan2(-dir.x, -dir.z), 1.0 - exp(-rate * dt))
 

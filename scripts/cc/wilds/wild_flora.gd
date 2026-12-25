@@ -176,6 +176,8 @@ var trees := 0           # (tests)
 var rocks := 0
 var trunks := 0
 
+func reach_r() -> float: return BOTW_TREE_R_WEB if OS.has_feature("web") else BOTW_TREE_R
+func near_r() -> float: return BOTW_TREE_NEAR
 func kit_on() -> bool:
 	return BOTW_KIT and not OS.has_feature("web")
 
@@ -201,7 +203,7 @@ func _process(_dt: float) -> void:
 	for f in campfires:
 		if is_instance_valid(f): (f.get_node("Glow") as OmniLight3D).light_energy = 2.8 + 0.5 * sin(tm * 17.0 + f.position.x) + 0.3 * sin(tm * 29.0)
 	var C: float = BOTW_TREE_CELL
-	var R: float = BOTW_TREE_R_WEB if OS.has_feature("web") else BOTW_TREE_R
+	var R: float = reach_r()
 	var c0 := Vector2i(floori(p.x / C), floori(p.z / C))
 	var n := int(ceil(R / C))
 	for k in cells.keys():
@@ -301,7 +303,7 @@ func _grow(k: Vector2i) -> Node3D:
 		if is_nan(h): continue
 		var s := rng.randf_range(0.5, 2.2) if rng.randf() > 0.08 else rng.randf_range(4.0, 8.0)
 		stones.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(s * rng.randf_range(0.8, 1.3), s, s)), Vector3(x, h - s * 0.3, z)))
-	var near: float = BOTW_TREE_NEAR
+	var near: float = near_r()
 	if kit_on():   # (v13.376: not in browsers: phone browsers whited the whole view with them) v13.370: the artist models near you, the light card trees far away
 		var by := {}   # model name -> transforms
 		var big: float = BOTW_KIT_SCALE

@@ -63,3 +63,11 @@ After a big swing (or a rune hit) a captain's rune circle shows: empty it, then 
 `godot --headless --fixed-fps 30 --path . res://scenes/warriors.tscn -- --warriors-test=highmere,bramblehaven,icevein`
 
 Pictures of a stage: `... --warriors-test=vista,eclipse --shots=<folder>` (needs a screen, not headless).
+
+## Phones
+`phone` (set in `Warriors.gd`; `--lite` / `?lite` forces it, `?full` turns it off) switches on: 3D picture smaller than the
+screen (buttons stay sharp), moving by itself between five sizes to hold 40+ a second; the six-read ground shader and
+coarse cliffs (`WLand.lite`); light grass and trees; soldiers off screen skipped, far ones thinking every 4th frame; the
+others' animation every 2nd frame; HUD redrawn 20 times a second; effects warmed as a stage opens.
+Pause > SHOW SPEED prints frames a second in play. `?speedtest=1` logs what each part costs.
+`--lite --warriors-test=bench,<stage>` counts triangles, draws and script time. Keep a phone view under ~240k triangles.

@@ -21,6 +21,7 @@ func move_rate(name: String) -> float:
 func sample(name: String, t: float) -> Dictionary:
 	var c: Dictionary = clips[name]
 	var frames: Array = c.frames
+	if not c.has("_typed"): _type(c)
 	var n: int = frames.size()
 	var len: float = float(c.length)
 	var u: float
@@ -35,15 +36,17 @@ func sample(name: String, t: float) -> Dictionary:
 	var b: Dictionary = frames[i1]
 	var p: Dictionary = {}
 	for key: String in a.d:
-		var va: Array = a.d[key]
-		var vb: Array = b.d[key]
-		p[key] = Vector3(va[0], va[1], va[2]).slerp(Vector3(vb[0], vb[1], vb[2]), k).normalized()
+		p[key] = (a.d[key] as Vector3).slerp(b.d[key], k)
 	for key: String in a.t:
-		var qa: Array = a.t[key]
-		var qb: Array = b.t[key]
-		p[key] = Quaternion(qa[0], qa[1], qa[2], qa[3]).normalized().slerp(Quaternion(qb[0], qb[1], qb[2], qb[3]).normalized(), k)
+		p[key] = (a.t[key] as Quaternion).slerp(b.t[key], k)
 	p["lift"] = lerpf(float(a.lift), float(b.lift), k)
 	return p
+
+func _type(c: Dictionary) -> void:
+	c["_typed"] = true
+	for f: Dictionary in c.frames:
+		for key: String in f.d: if f.d[key] is Array: f.d[key] = Vector3(f.d[key][0], f.d[key][1], f.d[key][2]).normalized()
+		for key: String in f.t: if f.t[key] is Array: f.t[key] = Quaternion(f.t[key][0], f.t[key][1], f.t[key][2], f.t[key][3]).normalized()
 
 ## Blend two poses (directions slerp, turns slerp, lift lerp).
 static func mix(a: Dictionary, b: Dictionary, k: float) -> Dictionary:

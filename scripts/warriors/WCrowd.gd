@@ -79,8 +79,8 @@ func setup(g: Node3D, n: int, tint: Color) -> void:
 	bm.albedo_color = Color(0, 0, 0, 0.55)
 	q.material = bm
 	blob.mesh = q
-	blob.instance_count = n
-	blob_buf.resize(n * 12)
+	blob.instance_count = n + 12      # and the fighters and captains
+	blob_buf.resize((n + 12) * 12)
 	var bi := MultiMeshInstance3D.new()
 	bi.multimesh = blob
 	bi.custom_aabb = mi.custom_aabb
@@ -132,8 +132,10 @@ func set_state(i: int, s: int) -> void:
 	st[i] = s
 	t[i] = 0.0
 
-func tick(dt: float) -> void:
+func tick(full_dt: float) -> void:
 	frame += 1
+	var phone: bool = game.phone
+	var me: Vector3 = game.hero.global_position
 	var land: Node3D = game.land
 	var hs: Array = game.heroes
 	var hp_pos: Array = []
@@ -144,6 +146,11 @@ func tick(dt: float) -> void:
 	for i in cap:
 		var s := st[i]
 		if s == FREE: continue
+		var dt := full_dt
+		if phone and s <= CHASE:      # those far off think every fourth frame
+			if pos[i].distance_squared_to(me) > 676.0:
+				if (frame + i) & 3: continue
+				dt *= 4.0
 		t[i] += dt
 		flash[i] = maxf(0.0, flash[i] - dt * 5.0)
 		var p := pos[i]
@@ -227,7 +234,7 @@ func tick(dt: float) -> void:
 		pos[i] = p
 	# fallen soldiers come back later in another part of the zone
 	for w in range(waiting.size() - 1, -1, -1):
-		waiting[w][0] -= dt
+		waiting[w][0] -= full_dt
 		if waiting[w][0] <= 0.0:
 			var ar: String = game.respawn_area(waiting[w][1])
 			if ar == "": waiting[w][0] = 4.0
@@ -244,16 +251,22 @@ func tick(dt: float) -> void:
 
 func draw() -> void:
 	var fps: float = meta.fps
+	var phone: bool = game.phone
+	var eye: Vector3 = game.camera.global_position
+	var fwd: Vector3 = -game.camera.global_basis.z
+	var flat := Vector2(fwd.x, fwd.z).normalized()
+	var vis := 0      # only those on screen go to the graphics chip
 	for i in cap:
-		var o := i * 16
-		var b := i * 12
 		var s := st[i]
-		if s == FREE:
-			for k in 12:
-				buf[o + k] = 0.0
-				blob_buf[b + k] = 0.0
-			buf[o + 7] = -500.0
-			continue
+		if s == FREE: continue
+		if phone:
+			var dx := pos[i].x - eye.x
+			var dz := pos[i].z - eye.z
+			var ahead := dx * flat.x + dz * flat.y
+			if ahead < -2.0 or ahead > game.see_far or absf(dx * flat.y - dz * flat.x) > maxf(ahead, 0.0) * 1.5 + 4.0: continue
+		var o := vis * 16
+		var b := vis * 12
+		vis += 1
 		var c: Array
 		var tt := t[i]
 		match s:
@@ -294,7 +307,19 @@ func draw() -> void:
 		elif s == RISE: fl = 6.0 + 1.0 - t[i] / RISE_T
 		buf[o + 15] = fl
 		blob_buf[b] = sc; blob_buf[b + 3] = pos[i].x; blob_buf[b + 5] = 1.0
-		blob_buf[b + 7] = game.land.height(pos[i].x, pos[i].z) + 0.07; blob_buf[b + 10] = sc; blob_buf[b + 11] = pos[i].z
+		blob_buf[b + 7] = (game.land.height(pos[i].x, pos[i].z) if s == FLY else pos[i].y) + 0.07; blob_buf[b + 1] = 0.0; blob_buf[b + 10] = sc; blob_buf[b + 11] = pos[i].z
+	mm.visible_instance_count = vis
+	var bl := vis
+	if phone:
+		for e in game.heroes + game.elites:
+			if bl >= vis + 12 or not is_instance_valid(e): continue
+			var p: Vector3 = e.global_position
+			var b := bl * 12
+			bl += 1
+			for k in 12: blob_buf[b + k] = 0.0
+			blob_buf[b] = 1.25; blob_buf[b + 5] = 1.0; blob_buf[b + 10] = 1.25
+			blob_buf[b + 3] = p.x; blob_buf[b + 7] = game.land.height(p.x, p.z) + 0.08; blob_buf[b + 11] = p.z
+	blob.visible_instance_count = bl
 	mm.buffer = buf
 	blob.buffer = blob_buf
 

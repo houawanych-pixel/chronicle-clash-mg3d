@@ -26,6 +26,9 @@ var map_tex: ImageTexture
 var B: Dictionary                   # this land's look (WBiomes)
 var water_y := -999.0             # wading level, if there is water
 var far_h: Callable
+var lite := false                 # phones: a ground that reads 6 pictures a pixel, not 15
+var bins := {}                    # solids by 8 m square, so a walker only checks its neighbours
+var binned := -1
 
 func build(st: Dictionary) -> void:
 	stage = st
@@ -180,7 +183,8 @@ func keep(p: Vector3, from: Vector3, rad := 0.5) -> Vector3:
 		n = n.normalized()
 		p.x -= n.x * d
 		p.z -= n.y * d
-	for s in solids:
+	if binned != solids.size(): _bin()
+	for s in bins.get(Vector2i(floori(p.x / 8.0), floori(p.z / 8.0)), []):
 		var o: Vector2 = Vector2(p.x, p.z) - s[0]
 		var r: float = s[1] + rad
 		var l := o.length()
@@ -201,6 +205,17 @@ func keep(p: Vector3, from: Vector3, rad := 0.5) -> Vector3:
 			p.x += g.d.x * fix
 			p.z += g.d.y * fix
 	return p
+
+func _bin() -> void:
+	bins.clear()
+	binned = solids.size()
+	for s in solids:
+		var r: float = float(s[1]) + 2.2
+		for j in range(floori((s[0].y - r) / 8.0), floori((s[0].y + r) / 8.0) + 1):
+			for i in range(floori((s[0].x - r) / 8.0), floori((s[0].x + r) / 8.0) + 1):
+				var k := Vector2i(i, j)
+				if not bins.has(k): bins[k] = []
+				bins[k].append(s)
 
 # --- the way there: a walkable grid, shut gates blocked
 const WAY := 4.0
@@ -298,6 +313,7 @@ func _paint() -> void:
 		col = mix(stone, stone * 0.45, mortar);
 	}
 	ALBEDO = mix(col * light, ice, snow);""").replace("(1.0 - smoothstep(0.8, 0.98, slope))", "(1.0 - smoothstep(0.40, 1.15, slope + (r3.g - 0.4) * 0.9))").replace("col, 1.35) * vec3(1.04, 1.0, 0.86)", "col, 1.08) * vec3(1.0, 1.0, 0.92)")
+	if lite: sh.code = GROUND_LITE
 	mat = ShaderMaterial.new()
 	mat.shader = sh
 	mat.set_shader_parameter("layers", Wild.ground_layers())
@@ -346,8 +362,50 @@ func _sheet(n: int, step: float, o: float, h: Callable, skip: float) -> MeshInst
 	add_child(mi)
 	return mi
 
+## cut into 25 squares, so the ground behind you is not drawn
 func _mesh_near() -> void:
-	_sheet(N - 1, STEP, -SIZE * 0.5, func(i: int, j: int) -> float: return hs[j * N + i], 0.0)
+	const C := 38
+	# phones: cliffs nobody walks on use squares twice as wide, with the seam between the two sizes closed
+	var vh := hs.duplicate() if lite else hs
+	var wide := {}
+	if lite:
+		for j in range(0, N - 1, 2): for i in range(0, N - 1, 2):
+			var k := j * N + i
+			if minf(minf(ds[k], ds[k + 2]), minf(ds[k + 2 * N], ds[k + 2 * N + 2])) > 9.0: wide[Vector2i(i, j)] = true
+		for q in wide:
+			var k: int = q.y * N + q.x
+			vh[k + 1] = (hs[k] + hs[k + 2]) * 0.5
+			vh[k + N] = (hs[k] + hs[k + 2 * N]) * 0.5
+			vh[k + 2 * N + 1] = (hs[k + 2 * N] + hs[k + 2 * N + 2]) * 0.5
+			vh[k + N + 2] = (hs[k + 2] + hs[k + 2 * N + 2]) * 0.5
+	for cj in 5: for ci in 5:
+		var v := PackedVector3Array()
+		var nr := PackedVector3Array()
+		var ix := PackedInt32Array()
+		for j in C + 1: for i in C + 1:
+			var a := ci * C + i
+			var b := cj * C + j
+			v.append(Vector3(a * STEP - SIZE * 0.5, vh[b * N + a], b * STEP - SIZE * 0.5))
+			nr.append(Vector3(hs[b * N + maxi(a - 1, 0)] - hs[b * N + mini(a + 1, N - 1)], 2.0 * STEP, hs[maxi(b - 1, 0) * N + a] - hs[mini(b + 1, N - 1) * N + a]).normalized())
+		for j in C: for i in C:
+			var a := j * (C + 1) + i
+			var q := Vector2i((ci * C + i) & ~1, (cj * C + j) & ~1)
+			if wide.has(q):
+				if i % 2 == 0 and j % 2 == 0: ix.append_array([a, a + 2, a + 2 * C + 2, a + 2, a + 2 * C + 4, a + 2 * C + 2])
+				continue
+			ix.append_array([a, a + 1, a + C + 1, a + 1, a + C + 2, a + C + 1])
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nr
+		arr[Mesh.ARRAY_INDEX] = ix
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mi := MeshInstance3D.new()
+		mi.mesh = am
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
 
 ## Mountains to the horizon, joined to the edge of the zone.
 func _mesh_far() -> void:
@@ -459,6 +517,61 @@ void fragment() {
 	ALBEDO = mix(mix(shine, deep, smoothstep(0.1, 3.5, d)), shine * 1.25, fr * 0.65) + (foam * 0.65 + glint * 0.22) * foamy;
 	ROUGHNESS = 0.42; SPECULAR = 0.22 * foamy;
 	ALPHA = clamp(mix(0.30, body, smoothstep(0.0, 1.6, d)) + foam * 0.5 * foamy + fr * 0.25, 0.0, 0.97);
+}
+"""
+const GROUND_LITE := """shader_type spatial;
+render_mode diffuse_lambert_wrap, specular_disabled;
+uniform sampler2DArray layers : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D cmap : source_color, filter_linear;
+uniform sampler2D roads : filter_linear;
+uniform float size = 380.0;
+uniform vec3 grass_avg = vec3(0.36, 0.36, 0.063);
+uniform float snow_line = 1150.0;
+uniform vec4 towns[8];
+uniform vec3 rock_a = vec3(0.62);
+uniform vec3 rock_b = vec3(0.95);
+uniform float light = 0.7;
+uniform vec3 road_tint = vec3(1.0);
+uniform float paving = 0.0;
+uniform float band_k = 0.5;
+varying highp vec3 wpos;
+varying vec3 wnrm;
+varying vec3 slow;     // the wide soft patches, worked out per corner
+void vertex() {
+	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wnrm = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	slow = vec3(0.92 + 0.16 * (sin(wpos.x * 0.03 + sin(wpos.z * 0.02) * 2.0) * 0.5 + 0.5), sin(wpos.x * 0.05) * 12.0, smoothstep(420.0, 140.0, distance(wpos, CAMERA_POSITION_WORLD)));
+}
+void fragment() {
+	vec3 n = normalize(wnrm);
+	float slope = clamp((1.0 - n.y) * 2.2, 0.0, 1.0);
+	vec2 gu = wpos.xz / 11.0;
+	vec2 muv = (wpos.xz + size * 0.5) / size;
+	vec3 base = texture(cmap, muv).rgb;
+	float greenish = clamp((base.g - max(base.r, base.b)) * 7.0 + 0.15, 0.0, 1.0);
+	vec3 tg = texture(layers, vec3(gu, 0.0)).rgb / grass_avg;
+	vec3 td = texture(layers, vec3(gu * 0.9, 2.0)).rgb;
+	vec3 r3 = texture(layers, vec3((abs(n.z) > 0.5 ? wpos.xy : wpos.zy) / 9.0, 3.0)).rgb;
+	vec3 col = base * slow.x * mix(vec3(1.0), mix(vec3(dot(tg, vec3(0.33))), tg, greenish), 0.6);
+	float dirt = smoothstep(0.25, 0.75, texture(roads, muv).r + (sin(wpos.x * 0.7) + sin(wpos.z * 0.9)) * 0.045);
+	col = mix(col, td * vec3(1.02, 0.97, 0.88), dirt * 0.92);
+	float band = 0.5 + 0.5 * sin(wpos.y * 1.25 + sin(wpos.x * 0.11) * 1.6 + sin(wpos.z * 0.13) * 1.4);
+	vec3 rocky = r3 * mix(rock_a, rock_b, 0.5 + (band - 0.5) * band_k * slow.z) * (0.8 + 0.4 * smoothstep(-0.2, 0.6, n.y));
+	col = mix(col, rocky, smoothstep(0.34, 0.62, slope + (r3.g - 0.4) * 0.25));
+	float snow = smoothstep(snow_line - 60.0, snow_line + 30.0, wpos.y + slow.y) * (1.0 - smoothstep(0.40, 1.15, slope + (r3.g - 0.4) * 0.9));
+	col = mix(vec3(dot(col, vec3(0.333))), col, 1.08) * vec3(1.0, 1.0, 0.92);
+	vec3 ice = mix(vec3(0.50, 0.58, 0.70), vec3(0.66, 0.71, 0.78), slow.x * 5.0 - 4.5) * (0.86 + 0.3 * td.g);
+	ice = mix(ice, vec3(0.42, 0.47, 0.56) * (0.7 + 0.6 * td.g), dirt * 0.75);
+	col *= mix(vec3(1.0), road_tint, dirt);
+	if (paving > 0.5 && n.y > 0.75) {
+		vec2 fp = wpos.xz / vec2(1.5, 1.0); fp.x += 0.5 * mod(floor(fp.y), 2.0);
+		vec2 fc = abs(fract(fp) - 0.5) * vec2(1.5, 1.0);
+		float mortar = smoothstep(0.045, 0.0, min(0.75 - fc.x, 0.5 - fc.y));
+		vec3 stone = base * (0.82 + 0.34 * fract(sin(dot(floor(fp), vec2(12.98, 78.23))) * 437.58)) * (0.75 + 0.5 * r3.g);
+		col = mix(stone, stone * 0.45, mortar);
+	}
+	ALBEDO = mix(col * light, ice, snow);
+	ROUGHNESS = 0.95;
 }
 """
 const CLOUD := """shader_type spatial;

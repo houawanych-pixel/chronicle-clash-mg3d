@@ -90,10 +90,17 @@ func _ready() -> void:
 			return
 	phone = not url("full") and (url("lite") or OS.has_feature("web_android") or OS.has_feature("web_ios") or OS.has_feature("mobile") or DisplayServer.is_touchscreen_available())
 	unlock_all = url("unlockall")
+	prof_on = url("speedtest")
 	pop = 22.0 if phone else 34.0
 	if FileAccess.file_exists(SAVE):
 		var o: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
 		if o is Dictionary: save.merge(o, true)
+	if phone:
+		level = clampi(int(save.get("level", 2)), 0, 4)
+		Engine.max_fps = 60                  # a 120 Hz screen would ask for twice the work
+		Engine.physics_ticks_per_second = 10 # nothing here uses the physics engine
+		get_viewport().size_changed.connect(fit_picture)
+	fit_picture.call_deferred()
 	clips = Clips.new()
 	clips.load_file("res://assets/anim/clips.json")
 	fx = FxScript.new(self)
@@ -192,18 +199,21 @@ func start(id: String) -> void:
 	light(stage.biome)
 	land = Land.new()
 	field.add_child(land)
+	land.lite = phone
 	land.build(stage)
 	foe_hp = {"EASY": 1.0, "VILLAGE": 1.15, "EVEN": 1.25, "TOUGH": 1.45, "INCREDIBLE": 1.7, "IMPOSSIBLE": 1.95, "INVINCIBLE": 2.08, "BEYOND": 2.2}[stage.level]
 	foe_dmg = {"EASY": 0.8, "VILLAGE": 0.85, "EVEN": 0.9, "TOUGH": 1.0, "INCREDIBLE": 1.1, "IMPOSSIBLE": 1.2, "INVINCIBLE": 1.25, "BEYOND": 1.3}[stage.level]
 	max_swings = 4 if stage.level in ["EASY", "VILLAGE", "EVEN"] else 6
 	flora = Flora.new()
 	flora.biome = stage.biome
+	flora.lite = phone
 	field.add_child(flora)
 	flora.dress()
 	var B: Dictionary = Biomes.of(stage.biome)
 	if B.has("grass"):
 		grass = Grass.new()
 		grass.land = land
+		grass.lite = phone
 		field.add_child(grass)
 		grass._mat.set_shader_parameter("root_col", B.grass[0])
 		grass._mat.set_shader_parameter("tip_col", B.grass[1])
@@ -214,7 +224,7 @@ func start(id: String) -> void:
 	vfx.setup(self)
 	crowd = Crowd.new()
 	field.add_child(crowd)
-	crowd.setup(self, 84 if phone else 150, stage.tint)
+	crowd.setup(self, 72 if phone else 150, stage.tint)
 	heroes.clear()
 	elites.clear()
 	taken.clear()
@@ -242,6 +252,9 @@ func start(id: String) -> void:
 	cam_at = hero.global_position
 	hazard.setup(self, stage.get("hazard", {}), stage.biome)
 	_scenery()
+	fit_picture()
+	gov_t = -3.0
+	if phone: vfx.warm(hero.global_position)
 	mode = "play"
 	hud.on_stage()
 	goal = -1
@@ -285,7 +298,7 @@ func store() -> void:
 func _scenery() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = hash(stage_id)
-	var kit: bool = not OS.has_feature("web")
+	var kit: bool = not OS.has_feature("web") and not phone
 	_props(rng)
 	if Biomes.of(stage.biome).has("walls"): _city(rng)
 	var names: Array = ["rock_1", "rock_2", "rock_3", "rock_4", "rock_5"] if kit else ["rock"]
@@ -307,7 +320,7 @@ func _scenery() -> void:
 	for k in stage.areas:
 		var a: Dictionary = stage.areas[k]
 		if a.has("outpost"): _post(k, a)
-		if a.has("boss") and stage.biome in ["meadow", "snow"]:
+		if not phone and a.has("boss") and stage.biome in ["meadow", "snow"]:
 			var c: Node3D = (load("res://assets/ruin3/skycitadel.glb") as PackedScene).instantiate()
 			field.add_child(c)
 			c.scale = Vector3.ONE * 0.8
@@ -354,16 +367,24 @@ func _props(rng: RandomNumberGenerator) -> void:
 			xs.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * sc), Vector3(x, (land.water_y + 0.03) if q[0] == "lily" else h - 0.06, z)))
 			if float(q[4]) > 0.0 and d < 1.5: land.solids.append([at, float(q[4]) * sc])
 		if xs.is_empty(): continue
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		mm.mesh = P.prop(q[0])
-		mm.instance_count = xs.size()
-		for i in xs.size(): mm.set_instance_transform(i, xs[i])
-		var mi := MultiMeshInstance3D.new()
-		mi.name = "Prop_" + q[0]
-		mi.multimesh = mm
-		if phone or q[2] == "out": mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		field.add_child(mi)
+		# on phones each kind is split by 96 m square, so only what is near and in view is drawn
+		var by := {}
+		for x: Transform3D in xs:
+			var c := Vector2i(floori(x.origin.x / 96.0), floori(x.origin.z / 96.0)) if phone else Vector2i.ZERO
+			if not by.has(c): by[c] = []
+			by[c].append(x)
+		for c in by:
+			var mm := MultiMesh.new()
+			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.mesh = P.prop(q[0])
+			mm.instance_count = by[c].size()
+			for i in by[c].size(): mm.set_instance_transform(i, by[c][i])
+			var mi := MultiMeshInstance3D.new()
+			mi.name = "Prop_%s_%d_%d" % [q[0], c.x, c.y]
+			mi.multimesh = mm
+			if phone: mi.visibility_range_end = 135.0 if q[2] != "out" else 200.0
+			if phone or q[2] == "out": mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			field.add_child(mi)
 	land._ways()
 	if B.has("ceiling"): _cave(rng, P, float(B.ceiling))
 	for f in B.far:
@@ -1131,7 +1152,79 @@ func stick_world() -> Vector3:
 	if mode != "play" or cine.has("who"): return Vector3.ZERO
 	return (Vector3(s.x, 0, s.y)).rotated(Vector3.UP, cam_yaw).limit_length(1.0)
 
+## Phones: the 3D picture is drawn smaller than the screen and stretched (buttons and words stay sharp). It starts
+## at a size most phones hold and moves by itself: slower than 40 a second = smaller, plenty to spare = bigger.
+const TALL := [324.0, 396.0, 486.0, 576.0, 684.0]      # lines of 3D picture at each level
+var level := 2
+var see_far := 90.0
+var gov_t := -3.0
+var gov_n := 0
+var gov_good := 0
+var gov_top := 4
+var speed := 0.0
+func fit_picture() -> void:
+	var v := get_viewport()
+	if not phone:
+		v.scaling_3d_scale = 1.0
+		return
+	v.scaling_3d_scale = clampf(TALL[level] / maxf(v.get_visible_rect().size.y * v.get_screen_transform().get_scale().y, 1.0), 0.2, 1.0)
+	see_far = [55.0, 70.0, 90.0, 100.0, 110.0][level]
+	if grass: grass.visible = level > 0
+
+func _govern(real: float) -> void:
+	if real > 0.6 or mode != "play":      # a tab coming back, a menu: not a slow phone
+		gov_t = -1.5
+		gov_n = 0
+		return
+	gov_t += real
+	if gov_t < 0.0: return
+	gov_n += 1
+	if gov_t < 1.5: return
+	speed = gov_n / gov_t
+	if prof_on and not autotest:
+		var s := ""
+		var sum := 0
+		for k in prof:
+			sum += prof[k]
+			s += "%s %d  " % [k, prof[k] / gov_n]
+		print("SPEED %.1f a second, picture %d, script %d us: %s| engine %.1f ms, draws %d, triangles %d" % [speed, level + 1, sum / gov_n, s, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME)])
+		prof = {}
+	gov_t = 0.0
+	gov_n = 0
+	if not phone or autotest: return
+	if speed < 40.0 and level > 0:
+		gov_top = level - 1      # never climb back to a size this phone could not hold
+		level -= 2 if speed < 22.0 and level > 1 else 1
+		gov_good = 0
+		save.level = level
+		fit_picture()
+	elif speed > 56.0 and level < gov_top:
+		gov_good += 1
+		if gov_good >= 5:
+			gov_good = 0
+			level += 1
+			save.level = level
+			fit_picture()
+	else: gov_good = 0
+
+func _exit_tree() -> void:
+	Engine.physics_ticks_per_second = 60
+	Engine.max_fps = 0
+	get_viewport().scaling_3d_scale = 1.0
+
+## where a frame's time goes (?fps on the address shows it; the bench test prints it)
+var prof := {}
+var prof_on := false
+var prof_at := 0
+func lap(k: String) -> void:
+	if not prof_on: return
+	var n := Time.get_ticks_usec()
+	if k != "": prof[k] = prof.get(k, 0) + n - prof_at
+	prof_at = n
+
 func _process(delta: float) -> void:
+	lap("")
+	_govern(delta)
 	var dt := minf(delta, 0.05)
 	clock += dt
 	for k in voices: pass
@@ -1148,10 +1241,14 @@ func _process(delta: float) -> void:
 				c.call()
 				if land == null: return
 		fx.tick(dt)
+		lap("misc")
 		for h in heroes: h.tick(dt)
+		lap("heroes")
 		for e in elites.duplicate(): if is_instance_valid(e): e.tick(dt)
 		for e in field.get_children(): if e is Node3D and e.get_script() == Elite and e not in elites: e.tick(dt)
+		lap("captains")
 		crowd.tick(dt)
+		lap("crowd")
 		hazard.tick(dt)
 		if land: land.tide(dt, self)
 		if land == null: return
@@ -1161,7 +1258,9 @@ func _process(delta: float) -> void:
 		if mode == "play" and (not village or village.raid):
 			_check_goal(dt)
 			if land and hero: _trail(dt)
+	lap("rules")
 	_camera(delta)
+	lap("camera")
 
 func _camera(dt: float) -> void:
 	if hero == null: return

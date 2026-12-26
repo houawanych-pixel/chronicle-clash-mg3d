@@ -114,6 +114,7 @@ func run() -> void:
 		return
 	if ids[0] == "spikes":
 		if ids.size() > 2: game.save.party = ids.slice(2)
+		ids = ids.slice(0, 2)
 		for q in ids.slice(1): await spikes(q)
 		get_tree().quit()
 		return

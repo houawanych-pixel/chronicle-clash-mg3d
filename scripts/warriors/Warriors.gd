@@ -252,6 +252,7 @@ func start(id: String) -> void:
 	cam_yaw = 0.0
 	cam_at = hero.global_position
 	hazard.setup(self, stage.get("hazard", {}), stage.biome)
+	_muster()
 	_scenery()
 	fit_picture()
 	gov_t = -3.0
@@ -580,15 +581,36 @@ func next_goal() -> void:
 		for ar in g.at:
 			if g.at.find(ar) > 0: await get_tree().create_timer(0.4, false).timeout      # one at a time: no hitch
 			if land == null or goal >= stage.goals.size() or stage.goals[goal] != g: return
-			var e := Elite.new()
-			field.add_child(e)
-			var bs: bool = g.type == "boss"
-			var nm: Variant = g.get("boss", "CAPTAIN OF " + String(stage.areas[ar].name).to_upper())
-			e.setup(self, ar, bs, nm[g.at.find(ar)] if nm is Array else nm, float(g.hp) if bs else 620.0 * foe_hp)
-			e.style = g.get("style", "")
+			var e: Node3D = waiting.get([goal, ar])
+			if e == null: e = _captain(goal, ar)
+			waiting.erase([goal, ar])
+			e.visible = true
+			e.process_mode = Node.PROCESS_MODE_INHERIT
 			elites.append(e)
 	if g.type == "boss": song("boss")
 	if g.type == "light": for ar in g.at: _beacon(ar)
+
+## Every captain and boss of the stage is made while it loads and waits out of sight: making one mid-battle froze phones.
+var waiting: Dictionary = {}
+func _captain(i: int, ar: String) -> Node3D:
+	var g: Dictionary = stage.goals[i]
+	var e := Elite.new()
+	field.add_child(e)
+	var bs: bool = g.type == "boss"
+	var nm: Variant = g.get("boss", "CAPTAIN OF " + String(stage.areas[ar].name).to_upper())
+	e.setup(self, ar, bs, nm[g.at.find(ar)] if nm is Array else nm, float(g.hp) if bs else 620.0 * foe_hp)
+	e.style = g.get("style", "")
+	return e
+
+func _muster() -> void:
+	waiting.clear()
+	for i in stage.goals.size():
+		if stage.goals[i].type not in ["captains", "boss"]: continue
+		for ar in stage.goals[i].at:
+			var e := _captain(i, ar)
+			e.visible = false
+			e.process_mode = Node.PROCESS_MODE_DISABLED
+			waiting[[i, ar]] = e
 
 func goal_left() -> String:
 	if goal < 0 or goal >= stage.goals.size(): return ""
@@ -1303,7 +1325,7 @@ func _process(delta: float) -> void:
 		_aiming(dt)
 		lap("heroes")
 		for e in elites.duplicate(): if is_instance_valid(e): e.tick(dt)
-		for e in field.get_children(): if e is Node3D and e.get_script() == Elite and e not in elites: e.tick(dt)
+		for e in field.get_children(): if e is Node3D and e.get_script() == Elite and e not in elites and e.visible: e.tick(dt)
 		lap("captains")
 		crowd.tick(dt)
 		lap("crowd")

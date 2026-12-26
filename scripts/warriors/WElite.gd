@@ -67,7 +67,7 @@ func setup(g: Node3D, ar: String, is_boss: bool, nm: String, health: float) -> v
 	decal.material_override = decal_mat
 	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	decal.visible = false
-	game.add_child(decal)
+	game.field.add_child(decal)
 	var a: Dictionary = g.stage.areas[ar]
 	global_position = g.land.ground(Vector3(a.p.x, 0, a.p.y - float(a.r) * 0.25))
 

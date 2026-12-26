@@ -201,6 +201,9 @@ func sparks(pos: Vector3, color: Color, count: int = 22, speed: float = 9.0, dir
 func hitstop(seconds: float) -> void:
 	if game.autotest != null:
 		return
+	if game.phone:      # on a slow phone a long freeze reads as lag: short, and never twice in a row
+		if Time.get_ticks_msec() < hitstop_until + 450: return
+		seconds = minf(seconds, 0.05)
 	var until: int = Time.get_ticks_msec() + int(seconds * 1000.0)
 	hitstop_until = maxi(hitstop_until, until)
 	Engine.time_scale = 0.06

@@ -778,3 +778,7 @@ func _make_leaves() -> void:
 	sc.add_point(Vector2(1, 1))
 	_leaves.scale_amount_curve = sc
 	add_child(_leaves)
+	# leaves not yet born all sit on one spot and showed as a black dot in the sky: wait until every one is flying
+	_leaves.visible = false
+	var l := _leaves
+	get_tree().create_timer(9.5, false).timeout.connect(func() -> void: if is_instance_valid(l): l.visible = true)

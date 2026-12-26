@@ -52,6 +52,71 @@ func run() -> void:
 		print("WARRIORS mode ", game.mode)
 		get_tree().quit()
 		return
+	if ids[0] == "clips":      # clips,<name>,<name>: six moments of each clip on Lance
+		game.start("highmere")
+		await hold(1.5)
+		game.set_process(false)
+		game.hud.visible = false
+		var h: Node3D = game.hero
+		for o in game.heroes: if o != h: o.visible = false
+		game.camera.fov = 30.0
+		game.camera.global_position = h.global_position + Vector3(2.6, 1.6, -6.4)
+		game.camera.look_at(h.global_position + Vector3.UP * 1.0)
+		for c in ids.slice(1):
+			for i in 6:
+				for r in 3: h.rig.apply(game.clips.sample(c, game.clips.length(c) * i / 6.0), 1.0, 100.0)
+				h.rig.position.y = 0.0
+				for q in 2: await get_tree().process_frame
+				await shot("clip_%s_%d" % [c, i])
+		get_tree().quit()
+		return
+	if ids[0] == "moves":      # jump, turn over, glide, slam, aim, throw, boom
+		game.start(ids[1] if ids.size() > 1 else "highmere")
+		await hold(2.0)
+		for e in game.elites: e.set_process(false)
+		var me: Node3D = game.hero
+		me.press("jump")
+		await hold(0.3)
+		await shot("mv_1jump")
+		me.press("jump")
+		await hold(0.25)
+		await shot("mv_2flip")
+		hold_id = "jump"
+		hold_for = 99.0
+		await hold(0.9)
+		await shot("mv_3glide")
+		await hold(0.5)
+		await shot("mv_4glide")
+		hold_for = 0.0
+		me.press("strong")
+		await hold(0.12)
+		await shot("mv_5plunge")
+		await hold(0.35)
+		await shot("mv_6slam")
+		await hold(1.6)
+		hold_id = "blast"
+		hold_for = 99.0
+		game.rune("blast")
+		await hold(0.8)
+		await shot("mv_7aim")
+		hold_for = 0.0
+		await hold(0.4)
+		await shot("mv_8throw")
+		for i in 14:
+			await hold(0.12)
+			await shot("mv_9b%02d" % i)
+		game.hud.act("tomap")
+		await hold(0.4)
+		game.hud.act("go")
+		await hold(0.5)
+		await shot("mv_team0")
+		get_tree().quit()
+		return
+	if ids[0] == "spikes":
+		if ids.size() > 2: game.save.party = ids.slice(2)
+		for q in ids.slice(1): await spikes(q)
+		get_tree().quit()
+		return
 	if ids[0] == "bench":
 		for q in ids.slice(1): await bench(q)
 		get_tree().quit()
@@ -160,7 +225,16 @@ func play(id: String) -> void:
 		check("calm comes back", game.hero.calm)
 	else: check("the next stage opens", game.stage_id in game.save.cleared)
 
+var hold_id := ""
+var hold_for := 0.0
+func holds(id: String) -> bool: return id == hold_id and hold_for > 0.0
 func drive(dt: float) -> void:
+	hold_for -= dt
+	if randf() < dt * 0.25 and game.hero:      # now and then: up, up again, glide
+		game.hero.press("jump")
+		game.later(0.35, func() -> void: if game.hero: game.hero.press("jump"))
+		hold_id = "jump"
+		hold_for = 2.2
 	t += dt
 	btn -= dt
 	var h: Node3D = game.hero
@@ -204,7 +278,7 @@ func hold(sec: float) -> void:
 ## pictures of the moments worth checking
 func looks() -> void:
 	game.unlock_all = true
-	game.save.party = ["lance", "elyza", "blonde", "gunner"]
+	game.save.party = ["lance", "elyza", "blonde"]
 	game.save.potions = 3
 	game.hud.pick = "icevein"
 	await hold(2.5)
@@ -435,3 +509,50 @@ func bench(id: String) -> void:
 	for r in rows.slice(0, 5): print("WARRIORS bench ", id, "   ", r[2], ": ", r[0], " triangles, ", r[1], " draws")
 	game.set_process(true)
 	await shot("bench_" + id)
+
+## the slowest single frame (whole script time, ms) around the moments a phone chokes on
+var seen_ms: Array = []
+func _slow(label: String, secs: float) -> void:
+	var worst: Array = []
+	var a := Time.get_ticks_usec()
+	var t0 := 0.0
+	var peak := 0
+	while t0 < secs:
+		await get_tree().process_frame
+		var b := Time.get_ticks_usec()
+		worst.append((b - a) / 1000.0)
+		a = b
+		t0 += get_process_delta_time()
+		peak = maxi(peak, game.vfx.get_child_count())
+	worst.sort()
+	var sum := 0.0
+	for w in worst: sum += w
+	print("WARRIORS spike %-28s slowest frame %.1f ms, then %.1f %.1f, average %.2f, effects at once %d" % [label, worst[-1], worst[-2], worst[-3], sum / worst.size(), peak])
+
+func spikes(id: String) -> void:
+	game.save["all_open"] = true
+	game.start(id)
+	await hold(3.0)
+	await _slow("nothing much", 2.0)
+	for h in game.heroes:
+		game.hero = h
+		var ar: String = game.stage.goals[0].at[0]
+		h.global_position = game.land.area_pos(ar)
+		for i in 3: game.crowd.fill(ar, 30)
+		await hold(1.0)
+		h.gauge = 100.0
+		h.safe_t = 9.0
+		h.press("special")
+		await _slow("special " + h.key, 4.0)
+	game.hero.safe_t = 99.0
+	game.rune("blast")
+	await _slow("bomb", 2.0)
+	game.goal_kos = 9999
+	await _slow("first mission done", 5.0)
+	for e in game.elites.duplicate():
+		game.hero.global_position = e.global_position + Vector3(2, 0, 0)
+		game.crowd.fill(e.area, 20)
+		await hold(0.5)
+		e.hp = 1.0
+		e.hurt(50.0, game.hero.global_position, game.hero)
+		await _slow("captain falls, area taken", 5.0)

@@ -219,26 +219,42 @@ func _bin() -> void:
 
 # --- the way there: a walkable grid, shut gates blocked
 const WAY := 4.0
+## The whole map is measured once as the stage opens. A gate only remembers the squares it shuts, so opening one is
+## instant (measuring everything again froze a phone for a good half second).
+var way_shut := PackedByteArray()
 func _ways() -> void:
+	if binned != solids.size(): _bin()
 	way.clear()
 	var n := int(SIZE / WAY)
 	way.region = Rect2i(0, 0, n, n)
 	way.cell_size = Vector2(WAY, WAY)
 	way.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	way.update()
+	way_shut.resize(n * n)
+	for g in gates: g.cells = []
 	for j in n:
 		for i in n:
 			var x := (i + 0.5) * WAY - SIZE * 0.5
 			var z := (j + 0.5) * WAY - SIZE * 0.5
 			var d := outside(x, z)
 			var shut := d > -1.2
-			if not shut: for g in gates:
-				if g.open: continue
+			if not shut: for s in bins.get(Vector2i(floori(x / 8.0), floori(z / 8.0)), []): if (s[0] as Vector2).distance_to(Vector2(x, z)) < s[1] + 1.0: shut = true
+			way_shut[j * n + i] = 1 if shut else 0
+			if shut:
+				way.set_point_solid(Vector2i(i, j))
+				continue
+			if d > -4.0: way.set_point_weight_scale(Vector2i(i, j), 2.5)
+			for g in gates:
 				var o := Vector2(x, z) - (g.c as Vector2)
-				if absf(o.dot(g.d)) < 3.2 and absf(o.dot((g.d as Vector2).orthogonal())) < float(g.w) + 8.0: shut = true
-			if not shut: for s in solids: if (s[0] as Vector2).distance_to(Vector2(x, z)) < s[1] + 1.0: shut = true
-			if shut: way.set_point_solid(Vector2i(i, j))
-			elif d > -4.0: way.set_point_weight_scale(Vector2i(i, j), 2.5)
+				if absf(o.dot(g.d)) < 3.2 and absf(o.dot((g.d as Vector2).orthogonal())) < float(g.w) + 8.0:
+					g.cells.append(Vector2i(i, j))
+					if not g.open: way.set_point_solid(Vector2i(i, j))
+
+func _unshut(g: Dictionary) -> void:
+	for c: Vector2i in g.cells:
+		var held := false
+		for o in gates: if not o.open and c in o.cells: held = true
+		if not held: way.set_point_solid(c, false)
 
 func _open_cell(p: Vector3) -> Vector2i:
 	var n := int(SIZE / WAY)
@@ -705,7 +721,7 @@ func open_gates(goal: int) -> bool:
 			var tw := create_tween()
 			tw.tween_property(g.mat, "shader_parameter/fade", 1.0, 1.2)
 			tw.tween_callback((g.wall as Node).queue_free)
-	if any: _ways()
+	for g in gates: if g.goal == goal: _unshut(g)
 	return any
 
 const GATE_SHADER := """shader_type spatial;

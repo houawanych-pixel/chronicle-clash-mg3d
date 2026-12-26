@@ -3,8 +3,9 @@ extends RefCounted
 ## finisher depending on how far the string got (the 1st, 2nd .. 5th entry), plus one unique SKILL and one SPECIAL each.
 ## A move: clip [from, strike, to] played over `dur` with the strike landing at `hit`; ops happen on the strike.
 ## ops: arc / line / burst (circle in front) / proj (shots) / rain / quake (ring that spreads) / lance
-## Ranger and Gunner are STAND-INS (the knight model recoloured) until the owner's own characters arrive.
-const ORDER := ["lance", "elyza", "blonde", "ranger", "gunner"]
+## Ranger and Gunner wore the guards' model and are out of the game (owner, Dec 26: "they're just guards"). Their moves
+## stay below for when the owner's own archer and gunner models arrive: add the name to ORDER again.
+const ORDER := ["lance", "elyza", "blonde"]
 
 static func mv(clip: String, a: float, h: float, b: float, dur: float, hit: float, ops: Array, step := 0.0, extra := {}) -> Dictionary:
 	var d := {"clip": clip, "a": a, "h": h, "b": b, "dur": dur, "hit": hit, "ops": ops, "step": step}

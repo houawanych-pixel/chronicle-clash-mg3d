@@ -23,7 +23,7 @@ var phone := false
 var autotest: Node = null
 var mode := "map"               # map team play talk pause win dead
 var clock := 0.0
-var save := {"cleared": [], "coins": 0, "up_hp": 0, "up_atk": 0, "up_sp": 0, "potions": 3, "party": ["lance", "elyza", "blonde", "ranger"], "best": {}}
+var save := {"cleared": [], "coins": 0, "up_hp": 0, "up_atk": 0, "up_sp": 0, "potions": 3, "party": ["lance", "elyza"], "best": {}}
 var stage_id := ""
 var stage: Dictionary
 var clips: RefCounted
@@ -236,7 +236,8 @@ func start(id: String) -> void:
 	stage_t = 0.0
 	reward = 0
 	var at: Vector3 = land.area_pos(stage.start)
-	var party: Array = save.party.slice(0, 3 if phone else 4)
+	var party: Array = save.party.filter(func(k): return k in Hero.Roster.ORDER).slice(0, 2)      # you and one friend
+	for k in Hero.Roster.ORDER: if party.size() < 2 and k not in party: party.append(k)
 	for i in party.size():
 		var h := Hero.new()
 		field.add_child(h)
@@ -577,6 +578,8 @@ func next_goal() -> void:
 	if g.has("say"): hud.say(g.say[0], g.say[1])
 	if g.type in ["captains", "boss"]:
 		for ar in g.at:
+			if g.at.find(ar) > 0: await get_tree().create_timer(0.4, false).timeout      # one at a time: no hitch
+			if land == null or goal >= stage.goals.size() or stage.goals[goal] != g: return
 			var e := Elite.new()
 			field.add_child(e)
 			var bs: bool = g.type == "boss"
@@ -927,6 +930,7 @@ func op(h: Node3D, o: Dictionary) -> void:
 					if o.kind == "star": vfx.ring(p, o.each, col, 0.3)
 					damage_circle(p, o.each, o.dmg, 3.0, 4.0, h))
 			if h == hero: sfx("bow_shot" if o.kind == "arrow" else "magic_cast", -8.0, 0.8)
+		"bomb": vfx.throw_bomb(c + Vector3.UP * 1.7 + f * 0.6, bomb_to, h)
 		"ultra": ultra(h, o.fx)
 
 func later(s: float, c: Callable) -> void: delayed.append([s, c])
@@ -945,22 +949,23 @@ func ultra(h: Node3D, kind: String) -> void:
 	cine = {}
 	shake = 1.0
 	sfx("special_blast", -2.0)
-	vfx.ring(c, 20.0, col, 0.8)
+	vfx.ring(c, 20.0 if not phone else 13.0, col, 0.8)
 	var R := 17.0
+	var lean: bool = phone      # phones: fewer, further apart; it hits just as hard
 	match kind:
 		"crescent":
-			for i in 9:
+			for i in range(0, 9, 2 if lean else 1):
 				later(i * 0.07, func() -> void:
 					var d := f.rotated(Vector3.UP, TAU * i / 9.0 * 2.0)
 					fx.slash(c + d * (3.0 + i) + Vector3.UP * 1.3, d, col, 4.5 + i * 0.6, randf_range(-1.2, 1.2))
 					vfx.pillar(land.ground(c + d * (5.0 + i)), 1.4, 13.0, col))
 		"stars":
-			for i in 14:
+			for i in range(0, 14, 3 if lean else 1):
 				later(i * 0.06, func() -> void:
 					var q := Vector2.from_angle(i * 2.4) * (2.0 + i)
 					vfx.blast(land.ground(c + Vector3(q.x, 0, q.y)), 4.0, col, "comet"))
 		"split":
-			for i in 8:
+			for i in range(0, 8, 2 if lean else 1):
 				later(i * 0.05, func() -> void: vfx.quake(land.ground(c + f * (2.0 + i * 3.0)), 4.0 + i * 0.4, col))
 			vfx.pillar(c + f * 7.0, 5.0, 26.0, col, 0.9)
 		"arrows":
@@ -983,21 +988,13 @@ func ultra(h: Node3D, kind: String) -> void:
 ## Runes: three powers everyone shares.
 func rune(k: String) -> void:
 	if runes[k] > 0.0 or not hero.alive() or mode != "play": return
+	if k == "blast":      # tap: thrown at the nearest foes. Hold: choose how far
+		if aim_t < 0.0: aim_t = 0.0
+		return
 	runes[k] = RUNE_CD[k]
 	var c := hero.global_position
 	var f: Vector3 = hero.forward()
 	match k:
-		"blast":
-			var at := c + f * 7.0
-			var tg := pick_target(c, f, 15.0, false)
-			if tg != Vector3.INF: at = tg
-			at = land.ground(at)
-			vfx.beam(c + Vector3.UP * 1.6, at + Vector3.UP * 3.0, 0.12, Color("5fd8ff"), 0.3)
-			later(0.28, func() -> void:
-				vfx.blast(at, 6.0, Color("5fd8ff"), "fire")
-				vfx.ring(at, 8.0, Color("5fd8ff"), 0.6)
-				damage_circle(at, 6.0, 55.0, 12.0, 14.0, hero)
-				sfx("special_blast", -6.0))
 		"frost":
 			for i in 5:
 				var p: Vector3 = land.ground(c + f * (2.5 + i * 2.6))
@@ -1010,6 +1007,53 @@ func rune(k: String) -> void:
 			vfx.pillar(c, 1.5, 18.0, Color("ffe27a"), 0.8)
 			damage_circle(c, 14.0, 4.0, 0.0, 0.0, hero, 5.0)
 			sfx("magic_cast", -3.0, 0.7)
+
+var aim_t := -1.0
+var bomb_to: Vector3
+const THROW := {"clip": "ual_throw", "a": 0.12, "h": 0.36, "b": 1.0, "dur": 0.46, "hit": 0.17, "ops": [{"k": "bomb"}], "step": 0.0}
+func _aiming(dt: float) -> void:
+	if aim_t < 0.0: return
+	if not hero.alive() or mode != "play":
+		aim_t = -1.0
+		vfx.aim_bomb(Vector3.ZERO, Vector3.ZERO, false)
+		return
+	aim_t += dt
+	var c := hero.global_position
+	var f: Vector3 = hero.forward()
+	var held: bool = hud.held("blast")
+	var far := lerpf(6.0, 20.0, clampf((aim_t - 0.2) / 0.9, 0.0, 1.0))
+	bomb_to = c + f * far
+	if aim_t < 0.24 and not held:
+		var tg := pick_target(c, f, 16.0, false)
+		bomb_to = tg if tg != Vector3.INF else c + f * 9.0
+	else:      # not through walls
+		var i := far
+		while i > 3.0 and land.outside(c.x + f.x * i, c.z + f.z * i) > 1.0: i -= 1.0
+		bomb_to = c + f * i
+	bomb_to = land.ground(bomb_to)
+	var show: bool = held and aim_t > 0.2
+	vfx.aim_bomb(c + Vector3.UP * 1.7, bomb_to, show)
+	if held: return
+	aim_t = -1.0
+	runes.blast = RUNE_CD.blast
+	var to := bomb_to
+	hero._start(THROW, to - c)
+	hero.yaw = atan2(-(to.x - c.x), -(to.z - c.z))
+	hero.combo = 0
+	sfx("swing", -8.0, 0.8)
+
+func bomb_goes(p: Vector3, by: Node3D, small: bool) -> void:
+	if not is_instance_valid(by) or land == null: return
+	var r := 3.4 if small else 6.4
+	vfx.explosion(p, r, not small)
+	damage_circle(p, r, 20.0 if small else 58.0, 7.0 if small else 13.0, 7.0 if small else 14.0, by)
+	sfx("explosion", -9.0 if small else -1.0, 1.35 if small else 0.95)
+	if small: return
+	shake = 1.0
+	fx.hitstop(0.05)
+	for i in 3:      # it breaks into three more
+		var a := TAU * i / 3.0 + randf()
+		vfx.throw_bomb(p + Vector3.UP * 0.6, land.ground(p + Vector3(cos(a), 0, sin(a)) * 5.4), by, true)
 
 func potion() -> void:
 	if save.potions <= 0 or not hero.alive() or hero.hp >= hero.max_hp: return
@@ -1104,6 +1148,7 @@ func grunt_hit(_i: int, p: Vector3, f: Vector3) -> void:
 	for h in heroes:
 		var d: Vector3 = h.global_position - p
 		d.y = 0.0
+		if h.air > 1.3: continue
 		if d.length() < 2.1 and (d.length() < 0.6 or d.normalized().dot(f) > 0.3): h.hurt(4.0 * foe_dmg, p)
 
 ## Dodge at the last moment and time slows: that foe is yours.
@@ -1255,6 +1300,7 @@ func _process(delta: float) -> void:
 		fx.tick(dt)
 		lap("misc")
 		for h in heroes: h.tick(dt)
+		_aiming(dt)
 		lap("heroes")
 		for e in elites.duplicate(): if is_instance_valid(e): e.tick(dt)
 		for e in field.get_children(): if e is Node3D and e.get_script() == Elite and e not in elites: e.tick(dt)
@@ -1294,6 +1340,7 @@ func _camera(dt: float) -> void:
 	var far := 6.9 if hero.state == "attack" or hero.sprint else 6.2
 	if _near_elite(): far += 1.6
 	if hero.calm: far = 5.2
+	if hero.up: far += 1.0 + (1.2 if hero.gliding else 0.0)
 	cam_dist = lerpf(cam_dist, far, 1.0 - exp(-3.0 * dt))
 	var focus := cam_at + Vector3.UP * 1.55
 	var back := Vector3(0, 0, 1).rotated(Vector3.RIGHT, cam_pitch).rotated(Vector3.UP, cam_yaw)
@@ -1379,7 +1426,7 @@ func spark_texture() -> Texture2D:
 	spark = g
 	return g
 
-const OLD := {"hurt_old": "hurt", "victory": "win", "outpost_captured": "win", "ko_cheer": ""}
+const OLD := {"hurt_old": "hurt", "victory": "win", "outpost_captured": "win", "explosion": "explosion", "ko_cheer": ""}
 func sfx(n: String, db := -6.0, pitch := 1.0) -> void:
 	if save.get("mute", false): return
 	if not bank.has(n):

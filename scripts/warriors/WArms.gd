@@ -174,3 +174,60 @@ static func make(kind: String, color: Color) -> Node3D:
 			_part(root, _plate(gr, 0.02), dark, Transform3D(Basis(Vector3.UP, -PI / 2), Vector3.ZERO))
 			_part(root, _lathe([[0.07, 0.0], [0.08, 0.052], [0.16, 0.052], [0.17, 0.0]], 6), gem)
 	return root
+
+## Wings of light for gliding: a swept leading edge and nine long feathers each side, glowing from the root.
+static func wings(col: Color) -> Node3D:
+	var root := Node3D.new()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for sd in [1.0, -1.0]:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var edge := func(u: float) -> Vector3: return Vector3(sd * (0.12 + 1.75 * u), 0.10 + 0.42 * sin(u * 2.4) - 0.25 * u * u, 0.05 + 0.1 * u + 0.35 * u * u)
+		var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3, ca: Color, cb: Color) -> void:
+			for q in [[a, ca], [b, ca], [c, cb], [a, ca], [c, cb], [d, cb]]:
+				st.set_color(q[1])
+				st.add_vertex(q[0])
+		var hot := col.lerp(Color.WHITE, 0.75)
+		for i in 14:      # the leading edge, thick at the root
+			var u0 := i / 14.0
+			var u1 := (i + 1) / 14.0
+			var t0 := 0.075 * (1.0 - u0 * 0.8)
+			var t1 := 0.075 * (1.0 - u1 * 0.8)
+			quad.call(edge.call(u0) + Vector3(0, t0, 0), edge.call(u1) + Vector3(0, t1, 0), edge.call(u1) - Vector3(0, t1, -0.05), edge.call(u0) - Vector3(0, t0, -0.05), Color(hot, 0.98), Color(col.lerp(Color.WHITE, 0.35), 0.95))
+		for i in 9:
+			var u := 0.1 + i * 0.112
+			var at: Vector3 = edge.call(u)
+			var dir := Vector3(sd * (0.10 + 0.75 * u), -0.34 - 0.25 * (1.0 - u), 1.0 - 0.35 * u).normalized()
+			var l := 0.62 + 0.62 * sin(u * 2.5)
+			var side := Vector3(sd, 0.12, -0.2 - 0.5 * u).normalized() * 0.105
+			var prof := [[0.0, 0.75], [0.3, 1.0], [0.65, 0.85], [0.88, 0.45], [1.0, 0.0]]
+			for k in 4:
+				var a: Vector3 = at + dir * l * prof[k][0]
+				var b: Vector3 = at + dir * l * prof[k + 1][0]
+				var ca := Color(hot.lerp(col, prof[k][0]), lerpf(0.92, 0.3, prof[k][0]))
+				var cb := Color(hot.lerp(col, prof[k + 1][0]), lerpf(0.92, 0.3, prof[k + 1][0]))
+				quad.call(a - side * prof[k][1], a + side * prof[k][1], b + side * prof[k + 1][1], b - side * prof[k + 1][1], ca, cb)
+		var mi := _part(root, st.commit(), m)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return root
+
+## The bomb: a banded iron shell with a glowing rune core showing through its waist and a crown on top.
+static func bomb() -> Node3D:
+	var root := Node3D.new()
+	var iron := _metal(Color("38414f"), 0.35, 0.8)
+	var gold := _metal(Color("d0a64a"), 0.3, 0.85)
+	var core := _metal(Color("bdf2ff"), 0.2, 0.0, Color("39c8ff"), 3.0)
+	_part(root, _lathe([[-0.33, 0.0], [-0.32, 0.1], [-0.27, 0.2], [-0.17, 0.29], [-0.075, 0.325], [-0.06, 0.28]], 12), iron)
+	_part(root, _lathe([[0.06, 0.28], [0.075, 0.325], [0.17, 0.29], [0.27, 0.2], [0.31, 0.12], [0.32, 0.0]], 12), iron)
+	_part(root, _lathe([[-0.08, 0.27], [0.0, 0.292], [0.08, 0.27]], 12), core)
+	for y in [-0.085, 0.085]: _part(root, _lathe([[y - 0.022, 0.315], [y - 0.018, 0.345], [y + 0.018, 0.345], [y + 0.022, 0.315]], 12), gold)
+	for i in 6:
+		var a := TAU * i / 6.0
+		_part(root, _plate(PackedVector2Array([Vector2(-0.03, -0.2), Vector2(0.03, -0.2), Vector2(0.045, 0.0), Vector2(0.03, 0.2), Vector2(-0.03, 0.2), Vector2(-0.045, 0.0)]), 0.02), gold, Transform3D(Basis(Vector3.UP, -a + PI / 2), Vector3(cos(a) * 0.318, 0, sin(a) * 0.318)))
+	_part(root, _lathe([[0.29, 0.13], [0.33, 0.15], [0.37, 0.09], [0.43, 0.075], [0.47, 0.11], [0.5, 0.0]], 8), gold)
+	_part(root, _lathe([[0.46, 0.05], [0.53, 0.06], [0.6, 0.0]], 6), core)
+	return root

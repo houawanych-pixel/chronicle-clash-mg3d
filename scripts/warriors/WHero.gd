@@ -34,6 +34,14 @@ var flurry_t := 0.0
 var flash := 0.0
 var down_t := 0.0
 var air := 0.0                   # height above the ground
+var up := false                  # off the ground
+var vy := 0.0
+var jumps := 0
+var jump_t := 0.0
+var land_t := 0.0
+var hang := 0.0                  # how long blows have kept this fighter in the air
+var gliding := false
+var wings: Node3D
 var chain: Array = []
 var aim: Vector3                 # where the current attack goes
 var ai_t := 0.0
@@ -97,6 +105,7 @@ func tick(dt: float) -> void:
 		"move": _move(dt, stick)
 		"attack": _attack(dt, stick)
 		"dodge": _dodge(dt, stick)
+		"plunge": vel = vel.move_toward(Vector3.ZERO, 60.0 * dt)
 		"hurt":
 			vel = vel.move_toward(Vector3.ZERO, 30.0 * dt)
 			if state_t > 0.3: go("move")
@@ -111,13 +120,72 @@ func tick(dt: float) -> void:
 	var p: Vector3 = from + vel * dt
 	p = game.land.keep(p, from, 0.55)
 	var gy: float = game.land.height(p.x, p.z)
-	p.y = gy + air
+	if up:
+		_fly(dt)
+		p.y = from.y + vy * dt
+		if p.y <= gy:
+			p.y = gy
+			_touch_down()
+	else: p.y = gy
+	air = p.y - gy
+	land_t = maxf(0.0, land_t - dt)
 	global_position = p
 	if not mine() and alive(): hp = minf(max_hp, hp + dt * 1.5)
 	pose_dt += dt
 	if not game.phone or mine() or (game.crowd.frame + get_index()) % (2 if global_position.distance_squared_to(game.hero.global_position) < 400.0 else 4) == 0:
 		_animate(minf(pose_dt, 0.1))
 		pose_dt = 0.0
+
+## JUMP, JUMP again, and keep holding to glide on wings of light.
+func _leap() -> void:
+	jumps += 1
+	jump_t = 0.0
+	up = true
+	vy = 10.2 if jumps == 1 else 9.6
+	hang = 0.0
+	combo = 0
+	go("move")
+	if mine():
+		game.sfx("dodge", -10.0, 1.25 if jumps == 1 else 1.5)
+		if jumps == 2: game.vfx.ring(global_position, 2.2, d.col, 0.3)
+
+func _fly(dt: float) -> void:
+	jump_t += dt
+	gliding = mine() and state == "move" and vy < 1.5 and jump_t > 0.12 and game.hud.held("jump")
+	if state == "plunge": vy = -34.0 if state_t > 0.16 else 2.0
+	elif gliding: vy = lerpf(vy, -1.55, 1.0 - exp(-9.0 * dt))
+	elif state == "dodge": vy = maxf(vy - 6.0 * dt, -0.6)
+	elif state == "attack" and hang < 1.8:
+		hang += dt
+		vy = maxf(vy - 26.0 * dt, -0.8)
+	else: vy = maxf(vy - 25.0 * dt, -26.0)
+
+func _touch_down() -> void:
+	up = false
+	gliding = false
+	jumps = 0
+	vy = 0.0
+	if state == "plunge":
+		game.op(self, Roster.burst(0.8, 5.4, 42, 10, 12, {"great": "quake", "staff": "ice"}.get(d.arm, "nova")))
+		_start(Roster.mv("ual_heavy_combo", 2.52, 2.56, 3.2, 0.42, 0.02, []), Vector3.ZERO)
+		if mine(): game.shake = maxf(game.shake, 0.6)
+	else:
+		land_t = 0.2
+		if mine() and jump_t > 0.5: game.sfx("hit_light", -20.0, 0.7)
+
+func _show_wings() -> void:
+	if gliding and wings == null:
+		wings = Arms.wings(d.col)
+		rig.add_child(wings)
+		wings.scale = Vector3(0.05, 0.05, 0.05)
+	if wings == null: return
+	var k := lerpf(wings.scale.x, height / 1.8 if gliding else 0.02, 0.28)
+	wings.visible = k > 0.06
+	if not wings.visible and not gliding: return
+	var f: Array = rig.back_frame()
+	# level, whatever the shoulders are doing: only the lean of the glide
+	wings.transform = Transform3D(Basis(Vector3.RIGHT, -0.35).scaled(Vector3.ONE * k), f[0] + f[3] * 0.12)
+	for i in 2: wings.get_child(i).rotation.z = (0.10 + 0.06 * sin(anim_t * 5.0)) * (1.0 if i == 0 else -1.0)
 
 var pose_dt := 0.0
 func _face(dir: Vector3, dt: float, rate: float) -> void:
@@ -126,15 +194,23 @@ func _face(dir: Vector3, dt: float, rate: float) -> void:
 func _move(dt: float, stick: Vector3) -> void:
 	var top: float = float(d.speed) * (1.55 if sprint else 1.0) * (1.15 if rage_t > 0.0 else 1.0) * (0.62 if calm and not sprint else 1.0) * (0.8 if game.land.wet(global_position) > 0.3 else 1.0)
 	if stick.length() < 0.1: sprint = false
+	if gliding:
+		top = float(d.speed) * 1.35
+		if stick.length() < 0.1: stick = forward() * 0.55
+		elif mine() and game.crowd.frame % 5 == 0 and not game.phone: game.fx.sparks(global_position + Vector3.UP * 1.2, d.col, 4, 2.0, -forward())
 	# snappy: full speed in a tenth of a second, stops as fast, turns on the spot
 	vel = vel.move_toward(stick * top, (95.0 if stick.length() > 0.1 else 80.0) * dt)
 	_face(stick, dt, 18.0)
 	if queued != "" and not calm: _use(queued, stick)
-	elif queued == "dodge": _use("dodge", stick)
+	elif queued in ["dodge", "jump"]: _use(queued, stick)
 
 func _use(b: String, stick: Vector3) -> bool:
 	queued = ""
 	match b:
+		"jump":
+			if jumps >= 2: return false
+			_leap()
+			return true
 		"attack":
 			if flurry_t > 0.0 and game.flurry_foe != null and is_instance_valid(game.flurry_foe) and game.flurry_foe.alive():
 				return _flurry()
@@ -143,7 +219,11 @@ func _use(b: String, stick: Vector3) -> bool:
 			combo += 1
 			if combo >= list.size() + 1: combo = 0
 		"strong":
-			if mine() and game.try_smash(self): return true
+			if mine() and not up and game.try_smash(self): return true
+			if up:      # out of the air, straight down
+				combo = 0
+				go("plunge")
+				return true
 			_start(d.strong[mini(combo, 4)], stick)
 			combo = 0
 		"skill":
@@ -249,7 +329,7 @@ func _dodge(dt: float, stick: Vector3) -> void:
 		go("move")
 
 func hurt(dmg: float, from: Vector3, knock := 4.0) -> void:
-	if not alive() or safe_t > 0.0 or game.mode != "play": return
+	if not alive() or safe_t > 0.0 or game.mode != "play" or air > 1.5 or state == "plunge": return      # blows pass under you
 	hp -= dmg * (0.6 if rage_t > 0.0 else 1.0)
 	flash = 1.0
 	if mine():
@@ -323,6 +403,9 @@ func _animate(dt: float) -> void:
 				pose = C.sample(move.clip, ct)
 			rate = 45.0
 			plant = true
+		"plunge":
+			pose = C.sample("ual_heavy_combo", lerpf(2.0, 2.5, clampf(state_t * 5.0, 0.0, 1.0)))
+			rate = 40.0
 		"dodge":
 			pose = C.sample("ual_roll", 0.05 + state_t * 2.1)
 			rate = 40.0
@@ -331,6 +414,23 @@ func _animate(dt: float) -> void:
 			plant = true
 		"down":
 			pose = C.sample("ual_death", minf(state_t, 2.3))
+			plant = true
+		_ when up:
+			if gliding:
+				pose = C.sample("mx_fall", anim_t)
+				pose["Hip"] = P.lean(0.42) * (pose.get("Hip", Quaternion()) as Quaternion)
+				rate = 14.0
+			elif jumps == 2 and jump_t < 0.42:      # the second jump turns over
+				pose = C.sample("ual_roll", 0.1 + jump_t * 2.0)
+				rate = 40.0
+			elif vy > -3.0:
+				pose = C.sample("ual_jump_start", 0.3 + jump_t * 1.2)
+				rate = 26.0
+			else:
+				pose = C.sample("ual_jump_air", anim_t)
+				rate = 14.0
+		_ when land_t > 0.0 and hs < 3.0:
+			pose = C.sample("ual_jump_land", 0.22 + (0.2 - land_t) * 1.6)
 			plant = true
 		_:
 			var w := clampf((hs - 1.6) / 2.6, 0.0, 1.0)
@@ -350,12 +450,14 @@ func _animate(dt: float) -> void:
 	rig.rotation.y = yaw
 	rig.apply(pose, dt, rate)
 	game.hold_arm(rig, d.arm, pose, state == "attack")
-	if plant: lift = lerpf(lift, clampf(lift + foot_rest - _low_foot(), -hip_h, hip_h), 1.0 - exp(-30.0 * dt))
+	if up: lift = lerpf(lift, 0.0, 1.0 - exp(-20.0 * dt))
+	elif plant: lift = lerpf(lift, clampf(lift + foot_rest - _low_foot(), -hip_h, hip_h), 1.0 - exp(-30.0 * dt))
 	else: lift = lerpf(lift, float(pose.get("lift", 0.0)) * hip_h, 1.0 - exp(-30.0 * dt))
 	rig.position.y = lift
-	arm.visible = not calm
+	arm.visible = not calm and not gliding
+	if gliding or wings and wings.visible: _show_wings()
 	if rig.shield:
-		rig.shield_mode = "back" if calm else "arm"
+		rig.shield_mode = "back" if calm or gliding else "arm"
 	rig.trail_on = state == "attack" and float(d.range) < 5.0
 	rig.update_trail()
 	var c := Color(1, 0.3, 0.3)

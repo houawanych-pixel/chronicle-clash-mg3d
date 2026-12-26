@@ -6,7 +6,7 @@ several fighters who each play differently, and a village that is calm, turns in
 The older stages are untouched: OLDER STAGES on the map, or `play/?citadel`, `?village`, `?isles`, `?wilds` and so on.
 
 ## Loop
-World map (the owner's painted map) -> choose up to four fighters (three on phones) -> stage.
+World map (the owner's painted map) -> choose two fighters (you and one friend) -> stage.
 | Stage | Land | What makes it its own |
 |---|---|---|
 | Highmere Foothills | meadow | first battle, two watchposts, Dark Knight |
@@ -35,7 +35,7 @@ Order and what opens what: `ORDER` and `needs` in `WStages.gd`. Maps are our own
 
 ## Controls
 Touch: left stick, drag the right side to look, buttons on screen, tap a portrait to swap fighter.
-Keys: WASD, J attack, K strong, L or Space dodge, U skill, I special, 1 2 3 runes, R potion, E use, Q swap, Esc pause.
+Keys: WASD, J attack, K strong, Space jump (twice, then hold to glide), L or Shift dodge, U skill, I special, 1 bomb (tap throws, hold aims), 2 frost, 3 time, R potion, E use, Q swap, Esc pause.
 ATTACK builds a string of up to five; STRONG ends it with a different finisher each time. Dodge late for slow motion.
 After a big swing (or a rune hit) a captain's rune circle shows: empty it, then STRONG to smash.
 
@@ -57,7 +57,10 @@ After a big swing (or a rune hit) a captain's rune circle shows: empty it, then 
 ## Swap in the owner's own things
 - Weapons: `assets/warriors/arms/<sword|great|staff|bow|gun>.glb`, grip at the origin, blade up.
 - Music: `audio/warriors/music_map.mp3`, `music_battle.mp3`, `music_boss.mp3`, `music_village.mp3`.
-- Stand-ins: Ranger and Gunner (recoloured knight), villagers (recoloured heroes), the bow draw pose (no bow clip yet).
+- Fighters: Lance, Elyza, Blonde Lance. Ranger and Gunner were the guards' model and are out (owner, Dec 26); their moves are kept in WRoster.gd for real archer/gunner models.
+- In the air: ATTACK keeps you up, STRONG slams down. Ordinary blows pass under a fighter higher than 1.5 m.
+- No freezes: the walking map is measured once per stage, gates only open their own squares; phones show at most about 13 see-through effects at once. Check with `--lite --warriors-test=spikes,<stage>`; `moves,<stage>` pictures the jump, glide, slam and bomb.
+- Stand-ins: villagers (recoloured heroes).
 
 ## Test
 `godot --headless --fixed-fps 30 --path . res://scenes/warriors.tscn -- --warriors-test=highmere,bramblehaven,icevein`

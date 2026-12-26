@@ -38,14 +38,13 @@ var ship := 0.0
 var tip := 0.0
 ## battle buttons, measured from the right edge
 const BTN := [["attack", Vector2(-118, 598), 72.0, "ATTACK"], ["strong", Vector2(-262, 640), 52.0, "STRONG"], ["dodge", Vector2(-248, 520), 46.0, "DODGE"], ["skill", Vector2(-142, 462), 48.0, "SKILL"], ["special", Vector2(-50, 398), 52.0, "SPECIAL"],
-	["blast", Vector2(-374, 668), 33.0, "BLAST"], ["frost", Vector2(-450, 668), 33.0, "FROST"], ["time", Vector2(-526, 668), 33.0, "TIME"], ["potion", Vector2(-345, 575), 31.0, "POTION"]]
+	["blast", Vector2(-374, 668), 33.0, "BOMB"], ["frost", Vector2(-450, 668), 33.0, "FROST"], ["time", Vector2(-526, 668), 33.0, "TIME"], ["potion", Vector2(-602, 668), 33.0, "POTION"], ["jump", Vector2(-362, 560), 50.0, "JUMP"]]
 
 func _ready() -> void:
 	set_anchors_preset(PRESET_FULL_RECT)
 	mouse_filter = MOUSE_FILTER_IGNORE
 	for n in ["world", "highmere", "larkhollow", "icevein", "mistfen", "kestrel_bay", "stonewake", "dread_cay", "moonshoal", "sunreach", "asterreach", "goldmere", "aurelane", "seabreak", "windscar", "greyfen", "dawnrift", "ravenspire"]: art[n] = load("res://assets/warriors/map/%s.jpg" % n)
 	for n in ["portrait_lance", "portrait_ally", "portrait_blonde_lance", "portrait_boss"]: art[n] = load("res://assets/citadel/%s.png" % n)
-	for n in ["ranger", "gunner"]: if ResourceLoader.exists("res://assets/warriors/map/face_%s.png" % n): art[n] = load("res://assets/warriors/map/face_%s.png" % n)
 
 func on_stage() -> void:
 	fingers.clear()
@@ -76,8 +75,16 @@ func take_look() -> Vector2:
 	if pad.length() > 0.2: v += pad * 11.0
 	return v
 
-const KEYS := {KEY_J: "attack", KEY_K: "strong", KEY_L: "dodge", KEY_SPACE: "dodge", KEY_U: "skill", KEY_I: "special", KEY_1: "blast", KEY_2: "frost", KEY_3: "time", KEY_R: "potion", KEY_E: "use", KEY_ENTER: "use", KEY_Q: "swap", KEY_ESCAPE: "pause", KEY_P: "pause"}
-const PAD := {JOY_BUTTON_X: "attack", JOY_BUTTON_Y: "strong", JOY_BUTTON_B: "dodge", JOY_BUTTON_A: "special", JOY_BUTTON_RIGHT_SHOULDER: "skill", JOY_BUTTON_LEFT_SHOULDER: "swap", JOY_BUTTON_DPAD_LEFT: "blast", JOY_BUTTON_DPAD_UP: "frost", JOY_BUTTON_DPAD_RIGHT: "time", JOY_BUTTON_DPAD_DOWN: "potion", JOY_BUTTON_START: "pause"}
+const KEYS := {KEY_J: "attack", KEY_K: "strong", KEY_L: "dodge", KEY_SPACE: "jump", KEY_SHIFT: "dodge", KEY_U: "skill", KEY_I: "special", KEY_1: "blast", KEY_2: "frost", KEY_3: "time", KEY_R: "potion", KEY_E: "use", KEY_ENTER: "use", KEY_Q: "swap", KEY_ESCAPE: "pause", KEY_P: "pause"}
+const PAD := {JOY_BUTTON_X: "attack", JOY_BUTTON_Y: "strong", JOY_BUTTON_B: "dodge", JOY_BUTTON_A: "jump", JOY_BUTTON_RIGHT_STICK: "special", JOY_BUTTON_RIGHT_SHOULDER: "skill", JOY_BUTTON_LEFT_SHOULDER: "swap", JOY_BUTTON_DPAD_LEFT: "blast", JOY_BUTTON_DPAD_UP: "frost", JOY_BUTTON_DPAD_RIGHT: "time", JOY_BUTTON_DPAD_DOWN: "potion", JOY_BUTTON_START: "pause"}
+
+## is that button still down? (jump: glide; bomb: aim)
+func held(id: String) -> bool:
+	if game.autotest: return game.autotest.holds(id)
+	for f in fingers.values(): if f.kind == "btn" and f.id == id: return true
+	for q in KEYS: if KEYS[q] == id and Input.is_physical_key_pressed(q): return true
+	for q in PAD: if PAD[q] == id and Input.is_joy_button_pressed(0, q): return true
+	return false
 
 func _input(e: InputEvent) -> void:
 	_fit()
@@ -126,12 +133,12 @@ func up(id: int) -> void:
 func act(a: String) -> void:
 	if game.mode in ["map", "team"] or a.begins_with("buy") or a in ["pause", "resume", "quit", "mute", "again", "tomap", "village", "talk_close", "next_line"]: game.sfx("ui_tap", -8.0)
 	match a:
-		"attack", "strong", "dodge", "skill", "special":
+		"attack", "strong", "dodge", "skill", "special", "jump":
 			if game.mode == "map" or game.mode == "team":
 				if a == "attack": act("go")
 				return
 			if game.mode == "talk": act("next_line")
-			elif game.mode == "play" and game.hero.alive() and (a == "dodge" or not game.hero.calm):
+			elif game.mode == "play" and game.hero.alive() and (a in ["dodge", "jump"] or not game.hero.calm):
 				if a == "special" and game.hero.gauge < 100.0: return
 				game.hero.press(a)
 			elif game.mode == "play" and a == "attack" and game.village: game.village.use()
@@ -168,11 +175,11 @@ func act(a: String) -> void:
 		"go":
 			if game.mode == "map":
 				if not game.unlocked(pick): return
-				picks = game.save.party.duplicate()
+				picks = game.save.party.filter(func(x): return x in Roster.ORDER).slice(0, 2)
 				game.mode = "team"
 			elif game.mode == "team" and picks.size() > 0:
 				var rest: Array = Roster.ORDER.filter(func(x): return x not in picks)
-				game.save.party = picks + rest.slice(0, 4 - picks.size())
+				game.save.party = picks + rest.slice(0, 2 - picks.size())
 				game.store()
 				game.start(pick)
 		"all_open":
@@ -195,7 +202,8 @@ func act(a: String) -> void:
 					else:                      # tap again to make them the leader
 						picks.erase(h)
 						picks.push_front(h)
-				elif picks.size() < 4: picks.append(h)
+				elif picks.size() < 2: picks.append(h)
+				else: picks[1] = h      # the friend changes, you stay
 
 func cost(a: String) -> int:
 	var s: Dictionary = game.save
@@ -487,10 +495,10 @@ func _team() -> void:
 	_map()
 	hits.clear()
 	draw_rect(Rect2(-50, -300, W + 100, 1400), Color(0.01, 0.02, 0.06, 0.8))
-	text(Vector2(W * 0.5, 74), "CHOOSE YOUR FIGHTERS", 42, CREAM)
-	text(Vector2(W * 0.5, 108), "First one is you. Swap to the others any time in battle. Tap again to make someone the leader.", 17, Color(0.8, 0.84, 0.9), 0, false)
+	text(Vector2(W * 0.5, 74), "CHOOSE YOUR TWO", 42, CREAM)
+	text(Vector2(W * 0.5, 108), "First one is you, the second fights beside you. Swap any time in battle. Tap again to make someone the leader.", 17, Color(0.8, 0.84, 0.9), 0, false)
 	var cw := 226.0
-	var x0 := W * 0.5 - cw * 2.5
+	var x0 := W * 0.5 - cw * Roster.ORDER.size() * 0.5
 	for i in Roster.ORDER.size():
 		var id: String = Roster.ORDER[i]
 		var h: Dictionary = Roster.all()[id]
@@ -604,6 +612,7 @@ func _buttons(h: Node3D) -> void:
 			"potion":
 				ready = 1.0 if game.save.potions > 0 else 0.0
 				col = Color("7dffb0")
+			"jump": col = Color("bfe6ff")
 		var hot: bool = id == "strong" and game.broken_near() or id == "special" and ready >= 1.0 or id == "attack" and h.flurry_t > 0.0
 		if ready < 1.0: pie(c, r - 3, ready, Color(col, 0.22))
 		else: disc(c, r - 4, Color(col, 0.17 if not hot else 0.35 + 0.2 * sin(clock * 12.0)))
@@ -636,6 +645,7 @@ func _glyph(id: String, c: Vector2, r: float, col: Color, h: Node3D) -> void:
 		"dodge": for i in 3: draw_polyline(PackedVector2Array([c + Vector2(-r + i * r * 0.65, -r * 0.6), c + Vector2(-r * 0.4 + i * r * 0.65, 0), c + Vector2(-r + i * r * 0.65, r * 0.6)]), Color(col, 0.4 + 0.3 * i), 4, true)
 		"skill": draw_colored_polygon(PackedVector2Array([c + Vector2(r * 0.25, -r), c + Vector2(-r * 0.65, r * 0.15), c + Vector2(-r * 0.05, r * 0.15), c + Vector2(-r * 0.25, r), c + Vector2(r * 0.65, -r * 0.2), c + Vector2(r * 0.05, -r * 0.2)]), col)
 		"special": _star(c, r * 1.1, col)
+		"jump": for i in 2: draw_polyline(PackedVector2Array([c + Vector2(-r * 0.8, r * (0.15 + i * 0.65)), c + Vector2(0, r * (-0.75 + i * 0.65)), c + Vector2(r * 0.8, r * (0.15 + i * 0.65))]), Color(col, 1.0 - 0.45 * i), 5, true)
 		"blast":
 			draw_circle(c + Vector2(0, r * 0.15), r * 0.7, col)
 			draw_line(c + Vector2(r * 0.4, -r * 0.45), c + Vector2(r * 0.8, -r * 0.95), col, 3, true)
@@ -764,7 +774,8 @@ func _talk_line() -> void:
 	var l: Array = lines[0]
 	var nm: String = l[0]
 	var w := 446.0
-	var r := Rect2(maxf(262.0, W * 0.5 - 380.0), 620, w, 78)
+	var x := maxf(200.0, W * 0.5 - 380.0)
+	var r := Rect2(minf(x, W - 645.0 - w), 632 if W > 1330.0 else 540, w, 78)
 	panel(r, Color(INK, 0.9), GOLD, 10.0)
 	var key: String = nm if Roster.all().has(nm) else "elyza"
 	var title: String = Roster.all()[nm].name if Roster.all().has(nm) else "ELDER MAREN"
@@ -822,7 +833,7 @@ func _pause() -> void:
 	button(Rect2(x, 328, 360, 54), "SOUND ON" if game.save.get("mute", false) else "SOUND OFF", "mute")
 	button(Rect2(x, 394, 360, 54), "HIDE SPEED" if game.save.get("show_speed", false) else "SHOW SPEED", "speed")
 	var y := 486.0
-	for l in ["ATTACK x1 to x5, then STRONG: five finishers", "DODGE late: time slows, then ATTACK", "Rune circle: empty it, then STRONG to smash", "BLAST, FROST and TIME open a captain's guard", "Hold the stick out of a dodge to sprint", "Keys: J K L, U skill, I special, 1 2 3, Q swap"]:
+	for l in ["ATTACK x1 to x5, then STRONG: five finishers", "DODGE late: time slows, then ATTACK", "Rune circle: empty it, then STRONG to smash", "JUMP twice, keep holding to glide. STRONG in the air: slam", "BOMB: tap to throw, hold to aim further", "Hold the stick out of a dodge to sprint", "Keys: Space jump, J K L, U skill, I special, 1 2 3, Q swap"]:
 		text(Vector2(x, y), l, 16, Color(0.85, 0.88, 0.93), -1, false)
 		y += 27.0
 
